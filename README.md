@@ -66,7 +66,8 @@ The polling interval can be changed later under **Configure**:
 
 | Interval | Calls / hour (1 module) | Notes |
 |---|---|---|
-| 2 min | ~40 | Aggressive — watch the log for rate-limit (429) warnings |
+| 1 min | ~80 | Near-live (Cygni uploads ~every 66 s) — watch the log for rate-limit (429) warnings |
+| 2 min | ~40 | |
 | 3 min | ~27 | |
 | **5 min** | ~16 | **Default** |
 | 10 min | ~8 | |
@@ -78,9 +79,11 @@ With 3 or more battery modules the interval is raised automatically (10 or 15 mi
 
 All writes follow the same **Stage → Confirm** pattern:
 
-1. Change the settings entities (switches, times, numbers, selects) — nothing is sent yet.
+1. Change the settings entities (switches, times, numbers, selects) — nothing is sent yet, and local edits are protected from background polls (`pending_edit: true`).
 2. Press **Stage …** — the values are validated and a notification shows exactly what will be sent.
 3. Press **Confirm & Apply …** — only now is the change sent to the inverter.
+
+Press **Sync Settings from Inverter** at any time to discard uncommitted local edits and pull fresh settings from the inverter. Every setting also exposes `inverter_value`, `in_sync`, and `pending_edit` attributes.
 
 ### Work mode
 
@@ -109,9 +112,7 @@ Applying a schedule switches the inverter to TOU mode and always sends all four 
 | On-grid / Off-grid discharge depth | 0–95 % |
 | On-grid / Off-grid charge limit | 10–100 % |
 
-The inverter reports its actual discharge depths, so these two settings show `inverter_value` and `in_sync`
-attributes, and the Stage preview flags any value that differs from what HA holds (usually because it was
-changed in the Dyness app).
+All four limits sync automatically from the inverter (`GetBatterySetting`), and the Stage preview flags any value that differs from what the inverter currently holds.
 
 ### Peak control *(enable "Peak Control Supported" first)*
 
@@ -163,23 +164,22 @@ With more than one Dyness device set up, add `config_entry_id` to choose which o
 
 ## Example dashboards
 
-Two ready-to-import dashboards (shown above) are in [`docs/dashboards/`](docs/dashboards/):
+Three ready-to-import dashboards are in [`docs/dashboards/`](docs/dashboards/):
 
 | Dashboard | File | Shows |
 |---|---|---|
-| TOU Settings | [tou-dashboard.yaml](docs/dashboards/tou-dashboard.yaml) | All 4 TOU groups, Stage / Confirm buttons, system status |
-| Battery Settings | [settings-dashboard.yaml](docs/dashboards/settings-dashboard.yaml) | Battery limits, plus Peak / Load Control sections that appear once their *Supported* switch is on |
+| TOU Settings | [tou-dashboard.yaml](docs/dashboards/tou-dashboard.yaml) | Live sync status, Stage / Confirm / Sync buttons, live status tiles, and all 4 collapsible TOU groups |
+| Battery Settings | [settings-dashboard.yaml](docs/dashboards/settings-dashboard.yaml) | Battery limits, plus Peak / Load Control sections (each with live sync status) that appear once their *Supported* switch is on |
+| Details | [details-dashboard.yaml](docs/dashboards/details-dashboard.yaml) | Battery, grid & diagnostics, daily/lifetime energy, temperatures, and PV strings (built-in cards only) |
 
-They need two HACS frontend cards: [Mushroom](https://github.com/piitaya/lovelace-mushroom) and
-[button-card](https://github.com/custom-cards/button-card).
+![Details Dashboard](docs/dashboard_details.png)
+
+The TOU and Battery Settings dashboards need two HACS frontend cards: [Mushroom](https://github.com/piitaya/lovelace-mushroom) and
+[button-card](https://github.com/custom-cards/button-card). The Details dashboard uses built-in HA cards only.
 
 **To import:** Settings → Dashboards → *Add dashboard* → open it → ✏️ → **⋮ → Raw configuration editor** → paste the file.
 The entity ids use the prefix `garage_dyness_cygni_`; replace `garage` with your own device name
 (Developer Tools → States, filter `dyness_cygni`).
-
-The TOU dashboard also has a few buttons wired to my own tariff automations (`input_button.tou_*`,
-`input_number.tou_*`, a boost-charge automation). They do nothing without matching helpers — create your own
-or delete those cards; the core TOU controls work on their own.
 
 ## Partial-backup installations
 

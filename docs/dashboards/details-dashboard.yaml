@@ -1,0 +1,220 @@
+views:
+  - title: Details
+    type: sections
+    max_columns: 4
+    path: details
+    icon: mdi:solar-power
+    dense_section_placement: true
+    show_icon_and_title: true
+    cards: []
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Battery
+            icon: mdi:battery-high
+          - type: entities
+            state_color: false
+            entities:
+              - entity: sensor.garage_dyness_cygni_state_of_charge
+                name: State of Charge
+                icon: mdi:battery-heart-variant
+              - entity: sensor.garage_dyness_cygni_battery_status
+                name: Status
+                icon: mdi:information-outline
+              - entity: sensor.garage_dyness_cygni_energy_remaining
+                name: Energy Remaining
+                icon: mdi:battery-charging-medium
+              - entity: sensor.garage_dyness_cygni_usable_capacity
+                name: Usable Capacity
+                icon: mdi:battery-arrow-up
+              - entity: sensor.garage_dyness_cygni_state_of_health
+                name: State of Health
+                icon: mdi:heart-pulse
+              - entity: sensor.garage_dyness_cygni_battery_voltage
+                name: Voltage
+                icon: mdi:sine-wave
+              - entity: sensor.garage_dyness_cygni_battery_module_count
+                name: Modules
+                icon: mdi:battery-plus-variant
+              - entity: sensor.garage_dyness_cygni_work_status
+                name: Work Status
+                icon: mdi:cog-play
+              - entity: sensor.garage_dyness_cygni_communication_status
+                name: Communication
+                icon: mdi:wifi-check
+              - entity: sensor.garage_dyness_cygni_last_update
+                name: Last Update
+                icon: mdi:clock-check
+                format: relative
+          - type: heading
+            heading: Grid & Diagnostics
+            icon: mdi:transmission-tower
+          - type: entities
+            state_color: false
+            entities:
+              - entity: sensor.garage_dyness_cygni_grid_status
+                name: Status
+                icon: mdi:transmission-tower
+              - entity: sensor.garage_dyness_cygni_grid_voltage
+                name: Voltage
+                icon: mdi:sine-wave
+              - entity: sensor.garage_dyness_cygni_grid_current
+                name: Current
+                icon: mdi:current-ac
+              - entity: sensor.garage_dyness_cygni_grid_frequency
+                name: Frequency
+                icon: mdi:waveform
+              - entity: sensor.garage_dyness_cygni_run_mode
+                name: Run Mode
+                icon: mdi:cog-play
+              - type: section
+                label: Diagnostics
+              - entity: sensor.garage_dyness_cygni_bms_communication_status
+                name: BMS Comms
+                icon: mdi:lan-connect
+              - entity: sensor.garage_dyness_cygni_meter_communication_status
+                name: Meter Comms
+                icon: mdi:meter-electric
+              - entity: sensor.garage_dyness_cygni_backup_port_active
+                name: Backup Port
+                icon: mdi:power-socket
+              - entity: sensor.garage_dyness_cygni_inverter_work_status
+                name: Inverter Status
+                icon: mdi:home-battery
+              - entity: sensor.garage_dyness_cygni_firmware_version
+                name: Firmware
+                icon: mdi:chip
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Energy
+            icon: mdi:calendar-today
+            heading_style: title
+          - type: entities
+            state_color: false
+            entities:
+              - type: section
+                label: Today
+              - entity: sensor.garage_dyness_cygni_today_pv_yield
+                name: PV Yield
+                icon: mdi:solar-panel
+              - entity: sensor.garage_dyness_cygni_today_load_consumption
+                name: Load Consumption
+                icon: mdi:home-lightning-bolt
+              - entity: sensor.garage_dyness_cygni_today_grid_import
+                name: Grid Import
+                icon: mdi:transmission-tower-import
+              - entity: sensor.garage_dyness_cygni_today_grid_export
+                name: Grid Export
+                icon: mdi:transmission-tower-export
+              - entity: sensor.garage_dyness_cygni_today_battery_charge
+                name: Battery Charge
+                icon: mdi:battery-plus
+              - entity: sensor.garage_dyness_cygni_today_battery_discharge
+                name: Battery Discharge
+                icon: mdi:battery-minus
+              - type: section
+                label: Lifetime
+              - entity: sensor.garage_dyness_cygni_total_pv_yield
+                name: PV Yield
+                icon: mdi:solar-panel
+              - entity: sensor.garage_dyness_cygni_total_load_consumption
+                name: Load Consumption
+                icon: mdi:home-lightning-bolt
+              - entity: sensor.garage_dyness_cygni_total_grid_import
+                name: Grid Import
+                icon: mdi:transmission-tower-import
+              - entity: sensor.garage_dyness_cygni_total_grid_export
+                name: Grid Export
+                icon: mdi:transmission-tower-export
+              - entity: sensor.garage_dyness_cygni_battery_charged_total
+                name: Battery Charged
+                icon: mdi:battery-charging-100
+              - entity: sensor.garage_dyness_cygni_battery_discharged_total
+                name: Battery Discharged
+                icon: mdi:battery-minus-outline
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Temperatures
+            icon: mdi:thermometer
+          - type: history-graph
+            title: Temperature History (24h)
+            hours_to_show: 24
+            entities:
+              - entity: sensor.garage_dyness_cygni_temperature
+                name: Battery
+              - entity: sensor.garage_dyness_cygni_inverter_internal_temperature
+                name: Inverter
+              - entity: sensor.garage_dyness_cygni_inverter_heat_sink_temperature
+                name: Heat Sink
+          - type: entities
+            state_color: false
+            entities:
+              - entity: sensor.garage_dyness_cygni_temperature
+                name: Battery
+                icon: mdi:thermometer
+              - entity: sensor.garage_dyness_cygni_inverter_internal_temperature
+                name: Inverter Internal
+                icon: mdi:thermometer-high
+              - entity: sensor.garage_dyness_cygni_inverter_module_temperature
+                name: Inverter Module
+                icon: mdi:thermometer-high
+              - entity: sensor.garage_dyness_cygni_inverter_heat_sink_temperature
+                name: Heat Sink
+                icon: mdi:thermometer-alert
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: PV Strings
+            heading_style: title
+          - type: history-graph
+            title: PV String Power (24h)
+            hours_to_show: 24
+            entities:
+              - entity: sensor.garage_dyness_cygni_pv_string_1_power
+                name: String 1
+              - entity: sensor.garage_dyness_cygni_pv_string_2_power
+                name: String 2
+              - entity: sensor.garage_dyness_cygni_pv_string_3_power
+                name: String 3
+          - type: entities
+            state_color: false
+            entities:
+              - type: section
+                label: String 1
+              - entity: sensor.garage_dyness_cygni_pv_string_1_power
+                name: Power
+                icon: mdi:solar-panel
+              - entity: sensor.garage_dyness_cygni_pv_string_1_voltage
+                name: Voltage
+                icon: mdi:sine-wave
+              - entity: sensor.garage_dyness_cygni_pv_string_1_current
+                name: Current
+                icon: mdi:current-dc
+              - type: section
+                label: String 2
+              - entity: sensor.garage_dyness_cygni_pv_string_2_power
+                name: Power
+                icon: mdi:solar-panel
+              - entity: sensor.garage_dyness_cygni_pv_string_2_voltage
+                name: Voltage
+                icon: mdi:sine-wave
+              - entity: sensor.garage_dyness_cygni_pv_string_2_current
+                name: Current
+                icon: mdi:current-dc
+              - type: section
+                label: String 3
+              - entity: sensor.garage_dyness_cygni_pv_string_3_power
+                name: Power
+                icon: mdi:solar-panel
+              - entity: sensor.garage_dyness_cygni_pv_string_3_voltage
+                name: Voltage
+                icon: mdi:sine-wave
+              - entity: sensor.garage_dyness_cygni_pv_string_3_current
+                name: Current
+                icon: mdi:current-dc

@@ -1,415 +1,852 @@
 views:
-- type: sections
-  title: Settings
-  path: dyness-settings
-  icon: mdi:application-cog
-  sections:
-  - type: grid
-    cards:
-    - type: heading
-      heading: Battery Limits
-    - type: grid
-      columns: 2
-      square: false
-      cards:
-      - type: vertical-stack
+  - type: sections
+    title: Settings
+    path: dyness-settings
+    icon: mdi:application-cog
+    max_columns: 4
+    show_icon_and_title: true
+    cards: []
+    header:
+      card:
+        type: markdown
+        text_only: true
+        content: >
+          ## ℹ️ Inverter Settings (Live Sync)
+
+          Battery Limits, Peak Control, and Load Control sync automatically
+          from the inverter. Local edits stay **pending** until you press
+          **Stage → Confirm** (or **Sync from Inverter** to discard). Peak
+          Control and Load Control require their **Feature Supported** switch
+          to be on.
+    sections:
+      - type: grid
         cards:
-        - type: custom:mushroom-template-card
-          primary: '{{ states(''sensor.garage_dyness_cygni_on_grid_discharge_depth'') }}%'
-          icon: mdi:battery-check
-          icon_color: deep-purple
-          fill_container: true
-          layout: horizontal
-          secondary: On-Grid DoD Current Setting
-          card_mod:
-            style: 'ha-card .primary { font-size: 28px !important; font-weight: 800 !important; } ha-card .secondary { font-size: 14px !important; font-weight: 600 !important; }'
-        - type: custom:mushroom-number-card
-          entity: number.garage_dyness_cygni_on_grid_discharge_depth
-          name: Set On-Grid DoD
-          icon: mdi:battery-arrow-down
-          display_mode: slider
-          fill_container: true
-          icon_color: purple
-      - type: vertical-stack
+          - type: heading
+            heading: Battery Limits
+          - type: custom:mushroom-template-card
+            primary: >-
+              {% set ents = [
+                'number.garage_dyness_cygni_on_grid_discharge_depth',
+                'number.garage_dyness_cygni_off_grid_discharge_depth',
+                'number.garage_dyness_cygni_on_grid_charge_limit',
+                'number.garage_dyness_cygni_off_grid_charge_limit'
+              ] %}
+              {% set ns = namespace(dirty=0) %}
+              {% for e in ents %}{% if state_attr(e, 'pending_edit') %}{% set ns.dirty = ns.dirty + 1 %}{% endif %}{% endfor %}
+              {% if ns.dirty > 0 %}Unsaved Battery Limits Edits ({{ ns.dirty }})
+              {% else %}Battery Limits Synced{% endif %}
+            secondary: >-
+              {% set ents = [
+                'number.garage_dyness_cygni_on_grid_discharge_depth',
+                'number.garage_dyness_cygni_off_grid_discharge_depth',
+                'number.garage_dyness_cygni_on_grid_charge_limit',
+                'number.garage_dyness_cygni_off_grid_charge_limit'
+              ] %}
+              {% set ns = namespace(dirty=0) %}
+              {% for e in ents %}{% if state_attr(e, 'pending_edit') %}{% set ns.dirty = ns.dirty + 1 %}{% endif %}{% endfor %}
+              {% if ns.dirty > 0 %}Stage & Confirm to apply, or Sync to discard
+              {% else %}Live values from inverter{% endif %}
+            icon: >-
+              {% set ents = [
+                'number.garage_dyness_cygni_on_grid_discharge_depth',
+                'number.garage_dyness_cygni_off_grid_discharge_depth',
+                'number.garage_dyness_cygni_on_grid_charge_limit',
+                'number.garage_dyness_cygni_off_grid_charge_limit'
+              ] %}
+              {% set ns = namespace(dirty=0) %}
+              {% for e in ents %}{% if state_attr(e, 'pending_edit') %}{% set ns.dirty = ns.dirty + 1 %}{% endif %}{% endfor %}
+              {{ 'mdi:pencil-circle' if ns.dirty > 0 else 'mdi:check-circle' }}
+            icon_color: >-
+              {% set ents = [
+                'number.garage_dyness_cygni_on_grid_discharge_depth',
+                'number.garage_dyness_cygni_off_grid_discharge_depth',
+                'number.garage_dyness_cygni_on_grid_charge_limit',
+                'number.garage_dyness_cygni_off_grid_charge_limit'
+              ] %}
+              {% set ns = namespace(dirty=0) %}
+              {% for e in ents %}{% if state_attr(e, 'pending_edit') %}{% set ns.dirty = ns.dirty + 1 %}{% endif %}{% endfor %}
+              {{ 'amber' if ns.dirty > 0 else 'green' }}
+            fill_container: true
+            layout: horizontal
+          - type: grid
+            columns: 2
+            square: false
+            cards:
+              - type: tile
+                entity: number.garage_dyness_cygni_on_grid_discharge_depth
+                name: On-Grid DoD
+                icon: mdi:battery-arrow-down
+                color: purple
+                features:
+                  - type: numeric-input
+                    style: buttons
+                features_position: bottom
+              - type: tile
+                entity: number.garage_dyness_cygni_off_grid_discharge_depth
+                name: Off-Grid DoD
+                icon: mdi:battery-arrow-down
+                color: deep-purple
+                features:
+                  - type: numeric-input
+                    style: buttons
+                features_position: bottom
+              - type: tile
+                entity: number.garage_dyness_cygni_on_grid_charge_limit
+                name: On-Grid Charge Limit
+                icon: mdi:battery-arrow-up
+                color: green
+                features:
+                  - type: numeric-input
+                    style: buttons
+                features_position: bottom
+              - type: tile
+                entity: number.garage_dyness_cygni_off_grid_charge_limit
+                name: Off-Grid Charge Limit
+                icon: mdi:battery-arrow-up
+                color: lime
+                features:
+                  - type: numeric-input
+                    style: buttons
+                features_position: bottom
+          - type: grid
+            columns: 3
+            square: false
+            cards:
+              - type: custom:button-card
+                entity: button.garage_dyness_cygni_stage_battery_settings
+                name: 1. Stage & Preview
+                icon: mdi:clipboard-check-outline
+                show_state: false
+                styles:
+                  card:
+                    - height: 104px
+                    - display: flex
+                    - flex-direction: column
+                    - align-items: center
+                    - justify-content: center
+                    - border-radius: 14px
+                    - background: 'linear-gradient(135deg, #1d4ed8, #3b82f6)'
+                    - box-shadow: '0 4px 14px rgba(59,130,246,0.4)'
+                  icon:
+                    - color: white
+                    - width: 28%
+                  name:
+                    - color: white
+                    - font-weight: bold
+                    - font-size: 13px
+                    - white-space: normal
+                    - text-align: center
+                    - margin-top: 6px
+                tap_action:
+                  action: call-service
+                  service: button.press
+                  target:
+                    entity_id: button.garage_dyness_cygni_stage_battery_settings
+                  haptic: light
+              - type: custom:button-card
+                entity: button.garage_dyness_cygni_confirm_apply_battery_settings
+                name: 2. Confirm & Apply
+                icon: mdi:send-check
+                show_state: false
+                styles:
+                  card:
+                    - height: 104px
+                    - display: flex
+                    - flex-direction: column
+                    - align-items: center
+                    - justify-content: center
+                    - border-radius: 14px
+                    - background: 'linear-gradient(135deg, #c2410c, #f97316)'
+                    - box-shadow: '0 4px 14px rgba(249,115,22,0.4)'
+                  icon:
+                    - color: white
+                    - width: 28%
+                  name:
+                    - color: white
+                    - font-weight: bold
+                    - font-size: 13px
+                    - white-space: normal
+                    - text-align: center
+                    - margin-top: 6px
+                tap_action:
+                  action: call-service
+                  service: button.press
+                  target:
+                    entity_id: button.garage_dyness_cygni_confirm_apply_battery_settings
+                  confirmation:
+                    text: Apply staged battery limits to the device?
+                  haptic: warning
+              - type: custom:button-card
+                entity: button.garage_dyness_cygni_sync_settings_from_inverter
+                name: Sync from Inverter
+                icon: mdi:sync
+                show_state: false
+                styles:
+                  card:
+                    - height: 104px
+                    - display: flex
+                    - flex-direction: column
+                    - align-items: center
+                    - justify-content: center
+                    - border-radius: 14px
+                    - background: 'linear-gradient(135deg, #047857, #10b981)'
+                    - box-shadow: '0 4px 14px rgba(16,185,129,0.4)'
+                  icon:
+                    - color: white
+                    - width: 28%
+                  name:
+                    - color: white
+                    - font-weight: bold
+                    - font-size: 13px
+                    - white-space: normal
+                    - text-align: center
+                    - margin-top: 6px
+                tap_action:
+                  action: call-service
+                  service: button.press
+                  target:
+                    entity_id: button.garage_dyness_cygni_sync_settings_from_inverter
+                  confirmation:
+                    text: Discard unsaved edits and pull live settings from inverter?
+                  haptic: light
+
+      - type: grid
         cards:
-        - type: custom:mushroom-template-card
-          primary: '{{ states(''sensor.garage_dyness_cygni_off_grid_discharge_depth'') }}%'
-          icon: mdi:battery-check
-          icon_color: purple
-          fill_container: true
-          layout: horizontal
-          secondary: Off-Grid DoD Current Setting
-          card_mod:
-            style: 'ha-card .primary { font-size: 28px !important; font-weight: 800 !important; } ha-card .secondary { font-size: 14px !important; font-weight: 600 !important; }'
-        - type: custom:mushroom-number-card
-          entity: number.garage_dyness_cygni_off_grid_discharge_depth
-          name: Set Off-Grid DoD
-          icon: mdi:battery-arrow-down
-          display_mode: slider
-          fill_container: true
-          icon_color: deep-purple
-      - type: custom:mushroom-number-card
-        entity: number.garage_dyness_cygni_on_grid_charge_limit
-        name: On-Grid Charge Limit
-        icon: mdi:battery-arrow-up
-        display_mode: slider
-        fill_container: true
-        icon_color: green
-      - type: custom:mushroom-number-card
-        entity: number.garage_dyness_cygni_off_grid_charge_limit
-        name: Off-Grid Charge Limit
-        icon: mdi:battery-arrow-up
-        display_mode: slider
-        fill_container: true
-        icon_color: lime
-    - type: grid
-      columns: 2
-      square: false
-      cards:
-      - type: custom:button-card
-        entity: button.garage_dyness_cygni_stage_battery_settings
-        name: 1. Stage & Preview
-        icon: mdi:clipboard-check-outline
-        show_state: false
-        styles:
-          card:
-          - height: 124px
-          - display: flex
-          - flex-direction: column
-          - align-items: center
-          - justify-content: center
-          - border-radius: 14px
-          - background: 'linear-gradient(135deg, #1d4ed8, #3b82f6)'
-          - box-shadow: 0 4px 14px rgba(59,130,246,0.45)
-          icon:
-          - color: white
-          - width: 30%
-          name:
-          - color: white
-          - font-weight: bold
-          - font-size: 14px
-          - white-space: normal
-          - text-align: center
-          - margin-top: 6px
-        tap_action:
-          action: call-service
-          service: button.press
-          target:
-            entity_id: button.garage_dyness_cygni_stage_battery_settings
-          haptic: light
-      - type: custom:button-card
-        entity: button.garage_dyness_cygni_confirm_apply_battery_settings
-        name: 2. Confirm & Apply
-        icon: mdi:send-check
-        show_state: false
-        styles:
-          card:
-          - height: 124px
-          - display: flex
-          - flex-direction: column
-          - align-items: center
-          - justify-content: center
-          - border-radius: 14px
-          - background: 'linear-gradient(135deg, #c2410c, #f97316)'
-          - box-shadow: 0 4px 14px rgba(249,115,22,0.45)
-          icon:
-          - color: white
-          - width: 30%
-          name:
-          - color: white
-          - font-weight: bold
-          - font-size: 14px
-          - white-space: normal
-          - text-align: center
-          - margin-top: 6px
-        tap_action:
-          action: call-service
-          service: button.press
-          target:
-            entity_id: button.garage_dyness_cygni_confirm_apply_battery_settings
-          confirmation:
-            text: Apply staged changes to the device?
-          haptic: warning
-  - type: grid
-    cards:
-    - type: heading
-      heading: Peak Control
-    - type: grid
-      columns: 1
-      square: false
-      cards:
-      - type: custom:mushroom-entity-card
-        entity: switch.garage_dyness_cygni_peak_control_supported
-        name: Feature Supported
-        icon: mdi:check-decagram
-        tap_action:
-          action: toggle
-        icon_color: green
-    - type: grid
-      columns: 2
-      square: false
-      cards:
-      - type: custom:mushroom-entity-card
-        entity: switch.garage_dyness_cygni_peak_control_enabled
-        name: Peak Control Enabled
-        icon: mdi:power
-        tap_action:
-          action: toggle
-        icon_color: green
-      - type: custom:mushroom-number-card
-        entity: number.garage_dyness_cygni_peak_control_trigger_soc
-        name: Trigger SOC
-        icon: mdi:battery-alert
-        display_mode: slider
-        fill_container: true
-        icon_color: accent
-      - type: custom:mushroom-entity-card
-        entity: time.garage_dyness_cygni_peak_control_start
-        name: Start Time
-        icon: mdi:clock-start
-        icon_color: lime
-      - type: custom:mushroom-entity-card
-        entity: time.garage_dyness_cygni_peak_control_end
-        name: End Time
-        icon: mdi:clock-end
-        icon_color: lime
-      - type: custom:mushroom-number-card
-        entity: number.garage_dyness_cygni_peak_control_power_limit
-        name: Power Limit
-        icon: mdi:lightning-bolt
-        display_mode: slider
-        fill_container: true
-        icon_color: accent
-      visibility:
-      - condition: state
-        entity: switch.garage_dyness_cygni_peak_control_supported
-        state: 'on'
-    - type: grid
-      columns: 2
-      square: false
-      cards:
-      - type: custom:button-card
-        entity: button.garage_dyness_cygni_stage_peak_control
-        name: 1. Stage & Preview
-        icon: mdi:clipboard-check-outline
-        show_state: false
-        styles:
-          card:
-          - height: 124px
-          - display: flex
-          - flex-direction: column
-          - align-items: center
-          - justify-content: center
-          - border-radius: 14px
-          - background: 'linear-gradient(135deg, #1d4ed8, #3b82f6)'
-          - box-shadow: 0 4px 14px rgba(59,130,246,0.45)
-          icon:
-          - color: white
-          - width: 30%
-          name:
-          - color: white
-          - font-weight: bold
-          - font-size: 14px
-          - white-space: normal
-          - text-align: center
-          - margin-top: 6px
-        tap_action:
-          action: call-service
-          service: button.press
-          target:
-            entity_id: button.garage_dyness_cygni_stage_peak_control
-          haptic: light
-      - type: custom:button-card
-        entity: button.garage_dyness_cygni_confirm_apply_peak_control
-        name: 2. Confirm & Apply
-        icon: mdi:send-check
-        show_state: false
-        styles:
-          card:
-          - height: 124px
-          - display: flex
-          - flex-direction: column
-          - align-items: center
-          - justify-content: center
-          - border-radius: 14px
-          - background: 'linear-gradient(135deg, #c2410c, #f97316)'
-          - box-shadow: 0 4px 14px rgba(249,115,22,0.45)
-          icon:
-          - color: white
-          - width: 30%
-          name:
-          - color: white
-          - font-weight: bold
-          - font-size: 14px
-          - white-space: normal
-          - text-align: center
-          - margin-top: 6px
-        tap_action:
-          action: call-service
-          service: button.press
-          target:
-            entity_id: button.garage_dyness_cygni_confirm_apply_peak_control
-          confirmation:
-            text: Apply staged changes to the device?
-          haptic: warning
-      visibility:
-      - condition: state
-        entity: switch.garage_dyness_cygni_peak_control_supported
-        state: 'on'
-  - type: grid
-    cards:
-    - type: heading
-      heading: Load Control
-    - type: grid
-      columns: 1
-      square: false
-      cards:
-      - type: custom:mushroom-entity-card
-        entity: switch.garage_dyness_cygni_load_control_supported
-        name: Feature Supported
-        icon: mdi:check-decagram
-        tap_action:
-          action: toggle
-        icon_color: green
-    - type: grid
-      columns: 2
-      square: false
-      cards:
-      - type: custom:mushroom-entity-card
-        entity: switch.garage_dyness_cygni_load_switch
-        name: Load Switch
-        icon: mdi:power-socket
-        tap_action:
-          action: toggle
-        icon_color: green
-      - type: custom:mushroom-entity-card
-        entity: time.garage_dyness_cygni_force_close_start
-        name: Force Close Start
-        icon: mdi:clock-start
-        icon_color: lime
-      - type: custom:mushroom-entity-card
-        entity: time.garage_dyness_cygni_force_close_end
-        name: Force Close End
-        icon: mdi:clock-end
-        icon_color: lime
-      - type: custom:mushroom-entity-card
-        entity: switch.garage_dyness_cygni_force_close_off_grid_only
-        name: Force Close Off-Grid Only
-        icon: mdi:transmission-tower-off
-        tap_action:
-          action: toggle
-        icon_color: purple
-      - type: custom:mushroom-entity-card
-        entity: switch.garage_dyness_cygni_always_close_on_grid
-        name: Always Close On Grid
-        icon: mdi:transmission-tower
-        tap_action:
-          action: toggle
-        icon_color: purple
-      - type: custom:mushroom-number-card
-        entity: number.garage_dyness_cygni_relay_close_soc
-        name: Relay Close SOC
-        icon: mdi:battery-arrow-up
-        display_mode: slider
-        fill_container: true
-        icon_color: accent
-      - type: custom:mushroom-number-card
-        entity: number.garage_dyness_cygni_relay_open_soc
-        name: Relay Open SOC
-        icon: mdi:battery-arrow-down
-        display_mode: slider
-        fill_container: true
-        icon_color: deep-purple
-      - type: custom:mushroom-number-card
-        entity: number.garage_dyness_cygni_pv_power_threshold
-        name: PV Power Threshold
-        icon: mdi:solar-power
-        display_mode: slider
-        fill_container: true
-        icon_color: accent
-      visibility:
-      - condition: state
-        entity: switch.garage_dyness_cygni_load_control_supported
-        state: 'on'
-    - type: grid
-      columns: 2
-      square: false
-      cards:
-      - type: custom:button-card
-        entity: button.garage_dyness_cygni_stage_load_control
-        name: 1. Stage & Preview
-        icon: mdi:clipboard-check-outline
-        show_state: false
-        styles:
-          card:
-          - height: 124px
-          - display: flex
-          - flex-direction: column
-          - align-items: center
-          - justify-content: center
-          - border-radius: 14px
-          - background: 'linear-gradient(135deg, #1d4ed8, #3b82f6)'
-          - box-shadow: 0 4px 14px rgba(59,130,246,0.45)
-          icon:
-          - color: white
-          - width: 30%
-          name:
-          - color: white
-          - font-weight: bold
-          - font-size: 14px
-          - white-space: normal
-          - text-align: center
-          - margin-top: 6px
-        tap_action:
-          action: call-service
-          service: button.press
-          target:
-            entity_id: button.garage_dyness_cygni_stage_load_control
-          haptic: light
-      - type: custom:button-card
-        entity: button.garage_dyness_cygni_confirm_apply_load_control
-        name: 2. Confirm & Apply
-        icon: mdi:send-check
-        show_state: false
-        styles:
-          card:
-          - height: 124px
-          - display: flex
-          - flex-direction: column
-          - align-items: center
-          - justify-content: center
-          - border-radius: 14px
-          - background: 'linear-gradient(135deg, #c2410c, #f97316)'
-          - box-shadow: 0 4px 14px rgba(249,115,22,0.45)
-          icon:
-          - color: white
-          - width: 30%
-          name:
-          - color: white
-          - font-weight: bold
-          - font-size: 14px
-          - white-space: normal
-          - text-align: center
-          - margin-top: 6px
-        tap_action:
-          action: call-service
-          service: button.press
-          target:
-            entity_id: button.garage_dyness_cygni_confirm_apply_load_control
-          confirmation:
-            text: Apply staged changes to the device?
-          haptic: warning
-      visibility:
-      - condition: state
-        entity: switch.garage_dyness_cygni_load_control_supported
-        state: 'on'
-  header:
-    card:
-      type: markdown
-      text_only: true
-      content: |
-        ## ⚠️ WARNING
-        **Values shown are NOT read from the inverter.** Defaults do not reflect current inverter settings. Verify every value before applying. Peak Control and Load Control will error if the **Feature Supported** switch is off.
-  max_columns: 4
-  cards: []
-  show_icon_and_title: true
+          - type: heading
+            heading: Peak Control
+          - type: custom:mushroom-entity-card
+            entity: switch.garage_dyness_cygni_peak_control_supported
+            name: Feature Supported
+            icon: mdi:check-decagram
+            tap_action:
+              action: toggle
+            icon_color: green
+          - type: custom:mushroom-template-card
+            visibility:
+              - condition: state
+                entity: switch.garage_dyness_cygni_peak_control_supported
+                state: 'on'
+            primary: >-
+              {% set ents = [
+                'switch.garage_dyness_cygni_peak_control_enabled',
+                'number.garage_dyness_cygni_peak_control_trigger_soc',
+                'time.garage_dyness_cygni_peak_control_start',
+                'time.garage_dyness_cygni_peak_control_end',
+                'number.garage_dyness_cygni_peak_control_power_limit'
+              ] %}
+              {% set ns = namespace(dirty=0) %}
+              {% for e in ents %}{% if state_attr(e, 'pending_edit') %}{% set ns.dirty = ns.dirty + 1 %}{% endif %}{% endfor %}
+              {% if ns.dirty > 0 %}Unsaved Peak Control Edits ({{ ns.dirty }})
+              {% else %}Peak Control Synced{% endif %}
+            secondary: >-
+              {% set ents = [
+                'switch.garage_dyness_cygni_peak_control_enabled',
+                'number.garage_dyness_cygni_peak_control_trigger_soc',
+                'time.garage_dyness_cygni_peak_control_start',
+                'time.garage_dyness_cygni_peak_control_end',
+                'number.garage_dyness_cygni_peak_control_power_limit'
+              ] %}
+              {% set ns = namespace(dirty=0) %}
+              {% for e in ents %}{% if state_attr(e, 'pending_edit') %}{% set ns.dirty = ns.dirty + 1 %}{% endif %}{% endfor %}
+              {% if ns.dirty > 0 %}Stage & Confirm to apply, or Sync to discard
+              {% else %}Live values from inverter{% endif %}
+            icon: >-
+              {% set ents = [
+                'switch.garage_dyness_cygni_peak_control_enabled',
+                'number.garage_dyness_cygni_peak_control_trigger_soc',
+                'time.garage_dyness_cygni_peak_control_start',
+                'time.garage_dyness_cygni_peak_control_end',
+                'number.garage_dyness_cygni_peak_control_power_limit'
+              ] %}
+              {% set ns = namespace(dirty=0) %}
+              {% for e in ents %}{% if state_attr(e, 'pending_edit') %}{% set ns.dirty = ns.dirty + 1 %}{% endif %}{% endfor %}
+              {{ 'mdi:pencil-circle' if ns.dirty > 0 else 'mdi:check-circle' }}
+            icon_color: >-
+              {% set ents = [
+                'switch.garage_dyness_cygni_peak_control_enabled',
+                'number.garage_dyness_cygni_peak_control_trigger_soc',
+                'time.garage_dyness_cygni_peak_control_start',
+                'time.garage_dyness_cygni_peak_control_end',
+                'number.garage_dyness_cygni_peak_control_power_limit'
+              ] %}
+              {% set ns = namespace(dirty=0) %}
+              {% for e in ents %}{% if state_attr(e, 'pending_edit') %}{% set ns.dirty = ns.dirty + 1 %}{% endif %}{% endfor %}
+              {{ 'amber' if ns.dirty > 0 else 'green' }}
+            fill_container: true
+            layout: horizontal
+          - type: grid
+            columns: 2
+            square: false
+            visibility:
+              - condition: state
+                entity: switch.garage_dyness_cygni_peak_control_supported
+                state: 'on'
+            cards:
+              - type: custom:mushroom-entity-card
+                entity: switch.garage_dyness_cygni_peak_control_enabled
+                name: Peak Control Enabled
+                icon: mdi:power
+                tap_action:
+                  action: toggle
+                icon_color: green
+              - type: tile
+                entity: number.garage_dyness_cygni_peak_control_trigger_soc
+                name: Trigger SOC
+                icon: mdi:battery-alert
+                color: accent
+                features:
+                  - type: numeric-input
+                    style: buttons
+                features_position: bottom
+              - type: custom:mushroom-entity-card
+                entity: time.garage_dyness_cygni_peak_control_start
+                name: Start Time
+                icon: mdi:clock-start
+                icon_color: lime
+              - type: custom:mushroom-entity-card
+                entity: time.garage_dyness_cygni_peak_control_end
+                name: End Time
+                icon: mdi:clock-end
+                icon_color: lime
+          - type: tile
+            visibility:
+              - condition: state
+                entity: switch.garage_dyness_cygni_peak_control_supported
+                state: 'on'
+            entity: number.garage_dyness_cygni_peak_control_power_limit
+            name: Power Limit
+            icon: mdi:lightning-bolt
+            color: accent
+            features:
+              - type: numeric-input
+                style: buttons
+            features_position: bottom
+          - type: grid
+            columns: 6
+            square: false
+            visibility:
+              - condition: state
+                entity: switch.garage_dyness_cygni_peak_control_supported
+                state: 'on'
+            cards:
+              - type: custom:button-card
+                entity: number.garage_dyness_cygni_peak_control_power_limit
+                name: 0W
+                show_icon: false
+                show_state: false
+                styles:
+                  card:
+                    - height: 42px
+                    - border-radius: 10px
+                    - padding: '0'
+                  name:
+                    - font-size: 13px
+                state:
+                  - operator: ==
+                    value: 0
+                    styles:
+                      card:
+                        - background: '#3b82f6'
+                      name:
+                        - color: white
+                        - font-weight: bold
+                tap_action:
+                  action: call-service
+                  service: number.set_value
+                  target:
+                    entity_id: number.garage_dyness_cygni_peak_control_power_limit
+                  data:
+                    value: 0
+                  haptic: light
+              - type: custom:button-card
+                entity: number.garage_dyness_cygni_peak_control_power_limit
+                name: 30W
+                show_icon: false
+                show_state: false
+                styles:
+                  card:
+                    - height: 42px
+                    - border-radius: 10px
+                    - padding: '0'
+                  name:
+                    - font-size: 13px
+                state:
+                  - operator: ==
+                    value: 30
+                    styles:
+                      card:
+                        - background: '#3b82f6'
+                      name:
+                        - color: white
+                        - font-weight: bold
+                tap_action:
+                  action: call-service
+                  service: number.set_value
+                  target:
+                    entity_id: number.garage_dyness_cygni_peak_control_power_limit
+                  data:
+                    value: 30
+                  haptic: light
+              - type: custom:button-card
+                entity: number.garage_dyness_cygni_peak_control_power_limit
+                name: 50W
+                show_icon: false
+                show_state: false
+                styles:
+                  card:
+                    - height: 42px
+                    - border-radius: 10px
+                    - padding: '0'
+                  name:
+                    - font-size: 13px
+                state:
+                  - operator: ==
+                    value: 50
+                    styles:
+                      card:
+                        - background: '#3b82f6'
+                      name:
+                        - color: white
+                        - font-weight: bold
+                tap_action:
+                  action: call-service
+                  service: number.set_value
+                  target:
+                    entity_id: number.garage_dyness_cygni_peak_control_power_limit
+                  data:
+                    value: 50
+                  haptic: light
+              - type: custom:button-card
+                entity: number.garage_dyness_cygni_peak_control_power_limit
+                name: 100W
+                show_icon: false
+                show_state: false
+                styles:
+                  card:
+                    - height: 42px
+                    - border-radius: 10px
+                    - padding: '0'
+                  name:
+                    - font-size: 13px
+                state:
+                  - operator: ==
+                    value: 100
+                    styles:
+                      card:
+                        - background: '#3b82f6'
+                      name:
+                        - color: white
+                        - font-weight: bold
+                tap_action:
+                  action: call-service
+                  service: number.set_value
+                  target:
+                    entity_id: number.garage_dyness_cygni_peak_control_power_limit
+                  data:
+                    value: 100
+                  haptic: light
+              - type: custom:button-card
+                entity: number.garage_dyness_cygni_peak_control_power_limit
+                name: 200W
+                show_icon: false
+                show_state: false
+                styles:
+                  card:
+                    - height: 42px
+                    - border-radius: 10px
+                    - padding: '0'
+                  name:
+                    - font-size: 13px
+                state:
+                  - operator: ==
+                    value: 200
+                    styles:
+                      card:
+                        - background: '#3b82f6'
+                      name:
+                        - color: white
+                        - font-weight: bold
+                tap_action:
+                  action: call-service
+                  service: number.set_value
+                  target:
+                    entity_id: number.garage_dyness_cygni_peak_control_power_limit
+                  data:
+                    value: 200
+                  haptic: light
+              - type: custom:button-card
+                entity: number.garage_dyness_cygni_peak_control_power_limit
+                name: 500W
+                show_icon: false
+                show_state: false
+                styles:
+                  card:
+                    - height: 42px
+                    - border-radius: 10px
+                    - padding: '0'
+                  name:
+                    - font-size: 13px
+                state:
+                  - operator: ==
+                    value: 500
+                    styles:
+                      card:
+                        - background: '#3b82f6'
+                      name:
+                        - color: white
+                        - font-weight: bold
+                tap_action:
+                  action: call-service
+                  service: number.set_value
+                  target:
+                    entity_id: number.garage_dyness_cygni_peak_control_power_limit
+                  data:
+                    value: 500
+                  haptic: light
+          - type: grid
+            columns: 3
+            square: false
+            visibility:
+              - condition: state
+                entity: switch.garage_dyness_cygni_peak_control_supported
+                state: 'on'
+            cards:
+              - type: custom:button-card
+                entity: button.garage_dyness_cygni_stage_peak_control
+                name: 1. Stage & Preview
+                icon: mdi:clipboard-check-outline
+                show_state: false
+                styles:
+                  card:
+                    - height: 104px
+                    - display: flex
+                    - flex-direction: column
+                    - align-items: center
+                    - justify-content: center
+                    - border-radius: 14px
+                    - background: 'linear-gradient(135deg, #1d4ed8, #3b82f6)'
+                    - box-shadow: '0 4px 14px rgba(59,130,246,0.4)'
+                  icon:
+                    - color: white
+                    - width: 28%
+                  name:
+                    - color: white
+                    - font-weight: bold
+                    - font-size: 13px
+                    - white-space: normal
+                    - text-align: center
+                    - margin-top: 6px
+                tap_action:
+                  action: call-service
+                  service: button.press
+                  target:
+                    entity_id: button.garage_dyness_cygni_stage_peak_control
+                  haptic: light
+              - type: custom:button-card
+                entity: button.garage_dyness_cygni_confirm_apply_peak_control
+                name: 2. Confirm & Apply
+                icon: mdi:send-check
+                show_state: false
+                styles:
+                  card:
+                    - height: 104px
+                    - display: flex
+                    - flex-direction: column
+                    - align-items: center
+                    - justify-content: center
+                    - border-radius: 14px
+                    - background: 'linear-gradient(135deg, #c2410c, #f97316)'
+                    - box-shadow: '0 4px 14px rgba(249,115,22,0.4)'
+                  icon:
+                    - color: white
+                    - width: 28%
+                  name:
+                    - color: white
+                    - font-weight: bold
+                    - font-size: 13px
+                    - white-space: normal
+                    - text-align: center
+                    - margin-top: 6px
+                tap_action:
+                  action: call-service
+                  service: button.press
+                  target:
+                    entity_id: button.garage_dyness_cygni_confirm_apply_peak_control
+                  confirmation:
+                    text: Apply staged Peak Control changes to the device?
+                  haptic: warning
+              - type: custom:button-card
+                entity: button.garage_dyness_cygni_sync_settings_from_inverter
+                name: Sync from Inverter
+                icon: mdi:sync
+                show_state: false
+                styles:
+                  card:
+                    - height: 104px
+                    - display: flex
+                    - flex-direction: column
+                    - align-items: center
+                    - justify-content: center
+                    - border-radius: 14px
+                    - background: 'linear-gradient(135deg, #047857, #10b981)'
+                    - box-shadow: '0 4px 14px rgba(16,185,129,0.4)'
+                  icon:
+                    - color: white
+                    - width: 28%
+                  name:
+                    - color: white
+                    - font-weight: bold
+                    - font-size: 13px
+                    - white-space: normal
+                    - text-align: center
+                    - margin-top: 6px
+                tap_action:
+                  action: call-service
+                  service: button.press
+                  target:
+                    entity_id: button.garage_dyness_cygni_sync_settings_from_inverter
+                  confirmation:
+                    text: Discard unsaved edits and pull live settings from inverter?
+                  haptic: light
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Load Control
+          - type: custom:mushroom-entity-card
+            entity: switch.garage_dyness_cygni_load_control_supported
+            name: Feature Supported
+            icon: mdi:check-decagram
+            tap_action:
+              action: toggle
+            icon_color: green
+          - type: custom:mushroom-template-card
+            visibility:
+              - condition: state
+                entity: switch.garage_dyness_cygni_load_control_supported
+                state: 'on'
+            primary: >-
+              {% set ents = [
+                'switch.garage_dyness_cygni_load_switch',
+                'time.garage_dyness_cygni_force_close_start',
+                'time.garage_dyness_cygni_force_close_end',
+                'switch.garage_dyness_cygni_force_close_off_grid_only',
+                'switch.garage_dyness_cygni_always_close_on_grid',
+                'number.garage_dyness_cygni_relay_close_soc',
+                'number.garage_dyness_cygni_relay_open_soc',
+                'number.garage_dyness_cygni_pv_power_threshold'
+              ] %}
+              {% set ns = namespace(dirty=0) %}
+              {% for e in ents %}{% if state_attr(e, 'pending_edit') %}{% set ns.dirty = ns.dirty + 1 %}{% endif %}{% endfor %}
+              {% if ns.dirty > 0 %}Unsaved Load Control Edits ({{ ns.dirty }})
+              {% else %}Load Control Synced{% endif %}
+            secondary: >-
+              {% set ents = [
+                'switch.garage_dyness_cygni_load_switch',
+                'time.garage_dyness_cygni_force_close_start',
+                'time.garage_dyness_cygni_force_close_end',
+                'switch.garage_dyness_cygni_force_close_off_grid_only',
+                'switch.garage_dyness_cygni_always_close_on_grid',
+                'number.garage_dyness_cygni_relay_close_soc',
+                'number.garage_dyness_cygni_relay_open_soc',
+                'number.garage_dyness_cygni_pv_power_threshold'
+              ] %}
+              {% set ns = namespace(dirty=0) %}
+              {% for e in ents %}{% if state_attr(e, 'pending_edit') %}{% set ns.dirty = ns.dirty + 1 %}{% endif %}{% endfor %}
+              {% if ns.dirty > 0 %}Stage & Confirm to apply, or Sync to discard
+              {% else %}Live values from inverter{% endif %}
+            icon: >-
+              {% set ents = [
+                'switch.garage_dyness_cygni_load_switch',
+                'time.garage_dyness_cygni_force_close_start',
+                'time.garage_dyness_cygni_force_close_end',
+                'switch.garage_dyness_cygni_force_close_off_grid_only',
+                'switch.garage_dyness_cygni_always_close_on_grid',
+                'number.garage_dyness_cygni_relay_close_soc',
+                'number.garage_dyness_cygni_relay_open_soc',
+                'number.garage_dyness_cygni_pv_power_threshold'
+              ] %}
+              {% set ns = namespace(dirty=0) %}
+              {% for e in ents %}{% if state_attr(e, 'pending_edit') %}{% set ns.dirty = ns.dirty + 1 %}{% endif %}{% endfor %}
+              {{ 'mdi:pencil-circle' if ns.dirty > 0 else 'mdi:check-circle' }}
+            icon_color: >-
+              {% set ents = [
+                'switch.garage_dyness_cygni_load_switch',
+                'time.garage_dyness_cygni_force_close_start',
+                'time.garage_dyness_cygni_force_close_end',
+                'switch.garage_dyness_cygni_force_close_off_grid_only',
+                'switch.garage_dyness_cygni_always_close_on_grid',
+                'number.garage_dyness_cygni_relay_close_soc',
+                'number.garage_dyness_cygni_relay_open_soc',
+                'number.garage_dyness_cygni_pv_power_threshold'
+              ] %}
+              {% set ns = namespace(dirty=0) %}
+              {% for e in ents %}{% if state_attr(e, 'pending_edit') %}{% set ns.dirty = ns.dirty + 1 %}{% endif %}{% endfor %}
+              {{ 'amber' if ns.dirty > 0 else 'green' }}
+            fill_container: true
+            layout: horizontal
+          - type: grid
+            columns: 2
+            square: false
+            visibility:
+              - condition: state
+                entity: switch.garage_dyness_cygni_load_control_supported
+                state: 'on'
+            cards:
+              - type: custom:mushroom-entity-card
+                entity: switch.garage_dyness_cygni_load_switch
+                name: Load Switch
+                icon: mdi:power-socket
+                tap_action:
+                  action: toggle
+                icon_color: green
+              - type: custom:mushroom-entity-card
+                entity: time.garage_dyness_cygni_force_close_start
+                name: Force Close Start
+                icon: mdi:clock-start
+                icon_color: lime
+              - type: custom:mushroom-entity-card
+                entity: time.garage_dyness_cygni_force_close_end
+                name: Force Close End
+                icon: mdi:clock-end
+                icon_color: lime
+              - type: custom:mushroom-entity-card
+                entity: switch.garage_dyness_cygni_force_close_off_grid_only
+                name: Force Close Off-Grid Only
+                icon: mdi:transmission-tower-off
+                tap_action:
+                  action: toggle
+                icon_color: purple
+              - type: custom:mushroom-entity-card
+                entity: switch.garage_dyness_cygni_always_close_on_grid
+                name: Always Close On Grid
+                icon: mdi:transmission-tower
+                tap_action:
+                  action: toggle
+                icon_color: purple
+              - type: custom:mushroom-number-card
+                entity: number.garage_dyness_cygni_relay_close_soc
+                name: Relay Close SOC
+                icon: mdi:battery-arrow-up
+                display_mode: slider
+                fill_container: true
+                icon_color: accent
+              - type: custom:mushroom-number-card
+                entity: number.garage_dyness_cygni_relay_open_soc
+                name: Relay Open SOC
+                icon: mdi:battery-arrow-down
+                display_mode: slider
+                fill_container: true
+                icon_color: deep-purple
+              - type: custom:mushroom-number-card
+                entity: number.garage_dyness_cygni_pv_power_threshold
+                name: PV Power Threshold
+                icon: mdi:solar-power
+                display_mode: slider
+                fill_container: true
+                icon_color: accent
+          - type: grid
+            columns: 3
+            square: false
+            visibility:
+              - condition: state
+                entity: switch.garage_dyness_cygni_load_control_supported
+                state: 'on'
+            cards:
+              - type: custom:button-card
+                entity: button.garage_dyness_cygni_stage_load_control
+                name: 1. Stage & Preview
+                icon: mdi:clipboard-check-outline
+                show_state: false
+                styles:
+                  card:
+                    - height: 104px
+                    - display: flex
+                    - flex-direction: column
+                    - align-items: center
+                    - justify-content: center
+                    - border-radius: 14px
+                    - background: 'linear-gradient(135deg, #1d4ed8, #3b82f6)'
+                    - box-shadow: '0 4px 14px rgba(59,130,246,0.4)'
+                  icon:
+                    - color: white
+                    - width: 28%
+                  name:
+                    - color: white
+                    - font-weight: bold
+                    - font-size: 13px
+                    - white-space: normal
+                    - text-align: center
+                    - margin-top: 6px
+                tap_action:
+                  action: call-service
+                  service: button.press
+                  target:
+                    entity_id: button.garage_dyness_cygni_stage_load_control
+                  haptic: light
+              - type: custom:button-card
+                entity: button.garage_dyness_cygni_confirm_apply_load_control
+                name: 2. Confirm & Apply
+                icon: mdi:send-check
+                show_state: false
+                styles:
+                  card:
+                    - height: 104px
+                    - display: flex
+                    - flex-direction: column
+                    - align-items: center
+                    - justify-content: center
+                    - border-radius: 14px
+                    - background: 'linear-gradient(135deg, #c2410c, #f97316)'
+                    - box-shadow: '0 4px 14px rgba(249,115,22,0.4)'
+                  icon:
+                    - color: white
+                    - width: 28%
+                  name:
+                    - color: white
+                    - font-weight: bold
+                    - font-size: 13px
+                    - white-space: normal
+                    - text-align: center
+                    - margin-top: 6px
+                tap_action:
+                  action: call-service
+                  service: button.press
+                  target:
+                    entity_id: button.garage_dyness_cygni_confirm_apply_load_control
+                  confirmation:
+                    text: Apply staged Load Control changes to the device?
+                  haptic: warning
+              - type: custom:button-card
+                entity: button.garage_dyness_cygni_sync_settings_from_inverter
+                name: Sync from Inverter
+                icon: mdi:sync
+                show_state: false
+                styles:
+                  card:
+                    - height: 104px
+                    - display: flex
+                    - flex-direction: column
+                    - align-items: center
+                    - justify-content: center
+                    - border-radius: 14px
+                    - background: 'linear-gradient(135deg, #047857, #10b981)'
+                    - box-shadow: '0 4px 14px rgba(16,185,129,0.4)'
+                  icon:
+                    - color: white
+                    - width: 28%
+                  name:
+                    - color: white
+                    - font-weight: bold
+                    - font-size: 13px
+                    - white-space: normal
+                    - text-align: center
+                    - margin-top: 6px
+                tap_action:
+                  action: call-service
+                  service: button.press
+                  target:
+                    entity_id: button.garage_dyness_cygni_sync_settings_from_inverter
+                  confirmation:
+                    text: Discard unsaved edits and pull live settings from inverter?
+                  haptic: light
