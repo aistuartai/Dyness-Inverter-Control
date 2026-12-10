@@ -1,0 +1,13 @@
+{
+  "code": "200",
+  "data": {
+    "loadSwitch": "0",
+    "forceCloseTime": "00:00-00:00",
+    "forceCloseOffGridOnly": "0",
+    "relayCloseSoc": "90",
+    "relayOpenSoc": "95",
+    "pvPowerThreshold": "1000",
+    "alwaysCloseOnGridMode": "0"
+  },
+  "info": "Request successful"
+}

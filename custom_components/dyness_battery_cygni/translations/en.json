@@ -507,7 +507,8 @@
       "peak_stage_button":    { "name": "Stage Peak Control" },
       "peak_confirm_button":  { "name": "Confirm & Apply Peak Control" },
       "load_stage_button":    { "name": "Stage Load Control" },
-      "load_confirm_button":  { "name": "Confirm & Apply Load Control" }
+      "load_confirm_button":  { "name": "Confirm & Apply Load Control" },
+      "sync_settings_button": { "name": "Sync Settings from Inverter" }
     }
   },
   "config": {

@@ -1,0 +1,10 @@
+{
+  "code": "200",
+  "data": {
+    "onGridDischargeDod": "85",
+    "offGridDischargeDod": "85",
+    "batteryChargeLimit": "100",
+    "batteryOffGridChargeLimit": "100"
+  },
+  "info": "Request successful"
+}

@@ -306,14 +306,7 @@ class DynessSensor(CoordinatorEntity, SensorEntity):
 
     @property
     def device_info(self):
-        di = self.coordinator.device_info
-        return {
-            "identifiers": {(DOMAIN, self.coordinator.device_sn)},
-            "name": di.get("stationName", "Dyness Battery"),
-            "manufacturer": "Dyness",
-            "model": di.get("deviceModelName", "Dyness Battery"),
-            "sw_version": di.get("firmwareVersion"),
-        }
+        return self.coordinator.ha_device_info
 
     @property
     def native_value(self):

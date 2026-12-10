@@ -279,3 +279,116 @@ def test_dl5_module_amp_hour_fallback_and_alarm() -> None:
 
 def test_unknown_module_layout() -> None:
     assert parse_module_points("M", "M", {"1": "2"}) == {"sn": "M", "module_id": "M"}
+
+
+# ── V1.1/V1.2 settings read-back & time-format auto-detector ─────────────────
+
+def test_detect_time_format_packed_byte() -> None:
+    from custom_components.dyness_battery_cygni.parsers import (
+        TIME_FORMAT_PACKED_BYTE,
+        decode_time_token,
+        detect_time_format,
+    )
+    from datetime import time as dt_time
+
+    assert detect_time_format(["04:178", "05:178", "07:08", "08:52"]) == TIME_FORMAT_PACKED_BYTE
+    assert decode_time_token("04:178", TIME_FORMAT_PACKED_BYTE) == dt_time(12, 2)
+    assert decode_time_token("05:178", TIME_FORMAT_PACKED_BYTE) == dt_time(14, 58)
+    assert decode_time_token("07:08", TIME_FORMAT_PACKED_BYTE) == dt_time(18, 0)
+    assert decode_time_token("08:52", TIME_FORMAT_PACKED_BYTE) == dt_time(21, 0)
+    assert decode_time_token("01:44", TIME_FORMAT_PACKED_BYTE) == dt_time(3, 0)
+    assert decode_time_token("03:132", TIME_FORMAT_PACKED_BYTE) == dt_time(9, 0)
+    assert decode_time_token("06:175", TIME_FORMAT_PACKED_BYTE) == dt_time(17, 11)
+    assert decode_time_token("06:215", TIME_FORMAT_PACKED_BYTE) == dt_time(17, 51)
+    assert decode_time_token("00:00", TIME_FORMAT_PACKED_BYTE) == dt_time(0, 0)
+
+
+def test_detect_time_format_hhmm_and_invalid_packed_rule() -> None:
+    from custom_components.dyness_battery_cygni.parsers import (
+        TIME_FORMAT_AMBIGUOUS,
+        TIME_FORMAT_HHMM,
+        decode_time_token,
+        detect_time_format,
+    )
+    from datetime import time as dt_time
+
+    # Hour > 9 proves standard HH:MM
+    assert detect_time_format(["12:02", "14:58"]) == TIME_FORMAT_HHMM
+    assert decode_time_token("12:02", TIME_FORMAT_HHMM) == dt_time(12, 2)
+    # Invalid packed decode: (2 << 8) | 50 = 562 -> mm=62 > 59 -> proves HH:MM even for morning times
+    assert detect_time_format(["02:50", "08:00"]) == TIME_FORMAT_HHMM
+    # Ambiguous when all tokens are valid in both encodings (e.g. 07:08-08:52 or 00:00)
+    assert detect_time_format(["07:08", "08:52"]) == TIME_FORMAT_AMBIGUOUS
+    assert detect_time_format(["00:00", "00:01"]) == TIME_FORMAT_AMBIGUOUS
+    assert detect_time_format([]) == TIME_FORMAT_AMBIGUOUS
+
+
+def test_parse_settings_readback_live_fixtures() -> None:
+    from datetime import time as dt_time
+
+    from custom_components.dyness_battery_cygni.parsers import (
+        TIME_FORMAT_PACKED_BYTE,
+        parse_settings_readback,
+    )
+    from .conftest import load_fixture
+
+    rb, detected, effective = parse_settings_readback(
+        load_fixture("v2_GetWorkModeSetting")["data"],
+        load_fixture("v2_GetBatterySetting")["data"],
+        load_fixture("v2_GetPeakControlSetting")["data"],
+        load_fixture("v2_GetLoadControlSetting")["data"],
+    )
+    assert detected == TIME_FORMAT_PACKED_BYTE
+    assert effective == TIME_FORMAT_PACKED_BYTE
+    assert rb["work_mode"] == "3"
+    assert rb["g1_enabled"] is True
+    assert rb["g1_start"] == dt_time(12, 2)
+    assert rb["g1_end"] == dt_time(14, 58)
+    assert rb["g1_power"] == 10000.0
+    assert rb["g1_mode"] == "Charge"
+    assert rb["g1_days"] == "Every Day"          # Sunday-first "6,0,1,2,3,4,5" matched by set
+    assert rb["g1_dod_enabled"] is False
+    assert rb["g1_soc_max_enabled"] is True
+    assert rb["g2_start"] == dt_time(18, 0)
+    assert rb["g2_end"] == dt_time(21, 0)
+    assert rb["g2_mode"] == "Discharge"
+    assert rb["g3_days"] == "Tuesday"
+    assert rb["battery_on_grid_dod"] == 85.0
+    assert rb["battery_charge_limit"] == 100.0
+    assert rb["peak_enabled"] is True
+    assert rb["peak_start"] == dt_time(18, 0)
+    assert rb["peak_end"] == dt_time(21, 0)
+    assert rb["load_pv_threshold"] == 1000.0
+
+
+def test_parse_settings_readback_custom_week_and_ambiguous_fallback() -> None:
+    from datetime import time as dt_time
+
+    from custom_components.dyness_battery_cygni.parsers import (
+        TIME_FORMAT_AMBIGUOUS,
+        TIME_FORMAT_HHMM,
+        TIME_FORMAT_PACKED_BYTE,
+        parse_settings_readback,
+    )
+
+    wm = {
+        "workMode": "3",
+        "workGroups": [{
+            "batteryWorkGroup": 1, "state": "1", "startTime": "07:08", "endTime": "08:52",
+            "power": "3000", "mode": "0", "week": "0,2,4",
+            "dodState": "0", "dod": "20", "socMaxChargeState": "1", "batterySocMaxCharge": "95",
+        }],
+    }
+    # Default fallback for ambiguous batch is packed_byte (18:00-21:00)
+    rb, det, eff = parse_settings_readback(wm, {}, {}, {})
+    assert det == TIME_FORMAT_AMBIGUOUS
+    assert eff == TIME_FORMAT_PACKED_BYTE
+    assert rb["g1_days"] == "Custom"
+    assert rb["g1_days_raw"] == "0,2,4"
+    assert rb["g1_start"] == dt_time(18, 0)
+
+    # With last_confirmed_format=hhmm, ambiguous batch uses hhmm (07:08-08:52)
+    rb2, det2, eff2 = parse_settings_readback(wm, {}, {}, {}, last_confirmed_format=TIME_FORMAT_HHMM)
+    assert det2 == TIME_FORMAT_AMBIGUOUS
+    assert eff2 == TIME_FORMAT_HHMM
+    assert rb2["g1_start"] == dt_time(7, 8)

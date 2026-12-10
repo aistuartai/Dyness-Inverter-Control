@@ -15,7 +15,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dyness_battery_cygni import DOMAIN
 
-from .conftest import DEVICE_SN, URL_PREFIX, calls_to, entity_id
+from .conftest import DEVICE_SN, URL_PREFIX, calls_to, entity_id, override_endpoint
 
 TOU_PATH = "/v2/SetWorkModeSetting"
 
@@ -242,11 +242,11 @@ async def test_tou_stage_then_confirm(hass: HomeAssistant, init_integration, moc
     assert groups[0] == {
         "batteryWorkGroup": 1, "state": "1", "startTime": "12:02", "endTime": "14:58",
         "power": "2000", "mode": "0", "week": "0,1,2,3,4",
-        "dodState": "1", "dod": "20", "socMaxChargeState": "1", "batterySocMaxCharge": "100",
+        "dodState": "0", "dod": "85", "socMaxChargeState": "1", "batterySocMaxCharge": "100",
     }
-    # Untouched groups go out disabled with the entity defaults.
+    # Untouched groups retain the live-synced inverter schedule (disabled).
     assert [g["state"] for g in groups[1:]] == ["0", "0", "0"]
-    assert groups[1]["startTime"] == "22:00" and groups[1]["endTime"] == "07:00"
+    assert groups[1]["startTime"] == "18:00" and groups[1]["endTime"] == "21:00"
 
 
 async def test_tou_confirm_without_stage_refuses(hass: HomeAssistant, init_integration, mock_api) -> None:
@@ -278,6 +278,7 @@ async def test_tou_stage_rejects_restored_power_above_api_limit(hass: HomeAssist
     from homeassistant.core import State
     from pytest_homeassistant_custom_component.common import mock_restore_cache
 
+    override_endpoint(mock_api, "/v2/GetWorkModeSetting", {"code": "404", "data": None}, status=404)
     mock_restore_cache(hass, [
         State("switch.test_station_tou_group_1_enabled", "on"),
         State("number.test_station_tou_group_1_power", "12000.0"),
@@ -311,7 +312,8 @@ async def test_request_parameter_exception_gets_a_hint(hass: HomeAssistant, init
 async def test_tou_stage_rejects_equal_start_and_end(hass: HomeAssistant, init_integration) -> None:
     entry = init_integration
     await _call(hass, "switch", "turn_on", entity_id(hass, entry, "switch", "tou_g3_enabled"))
-    await _call(hass, "time", "set_value", entity_id(hass, entry, "time", "tou_g3_end"), time="22:00:00")
+    # Group 3 start synced from fixture is 03:00; setting end to 03:00 triggers equal-times check.
+    await _call(hass, "time", "set_value", entity_id(hass, entry, "time", "tou_g3_end"), time="03:00:00")
     with pytest.raises(HomeAssistantError, match="Group 3: start and end time cannot be the same"):
         await _press(hass, entry, "tou_stage_button")
 
@@ -325,7 +327,7 @@ async def test_battery_stage_then_confirm(hass: HomeAssistant, init_integration,
         assert not calls_to(mock_api, "/v2/SetBatterySetting")
         await _press(hass, entry, "battery_confirm_button")
     assert calls_to(mock_api, "/v2/SetBatterySetting") == [{
-        "deviceSn": DEVICE_SN, "onGridDischargeDod": "85", "offGridDischargeDod": "20",
+        "deviceSn": DEVICE_SN, "onGridDischargeDod": "85", "offGridDischargeDod": "85",
         "batteryChargeLimit": "100", "batteryOffGridChargeLimit": "100",
     }]
 
@@ -338,6 +340,7 @@ async def test_peak_stage_blocked_while_not_supported(hass: HomeAssistant, init_
 async def test_peak_stage_then_confirm(hass: HomeAssistant, init_integration, mock_api) -> None:
     entry = init_integration
     await _call(hass, "switch", "turn_on", entity_id(hass, entry, "switch", "peak_supported"))
+    await hass.async_block_till_done()
     await _call(hass, "switch", "turn_on", entity_id(hass, entry, "switch", "peak_enabled"))
     await _call(hass, "time", "set_value", entity_id(hass, entry, "time", "peak_start"), time="17:58:00")
     await _call(hass, "time", "set_value", entity_id(hass, entry, "time", "peak_end"), time="21:01:00")
@@ -346,8 +349,8 @@ async def test_peak_stage_then_confirm(hass: HomeAssistant, init_integration, mo
         await _press(hass, entry, "peak_stage_button")
         await _press(hass, entry, "peak_confirm_button")
     assert calls_to(mock_api, "/v2/SetPeakControlSetting") == [{
-        "deviceSn": DEVICE_SN, "peakControlEnable": "0", "triggerSoc": "50",
-        "timeRange": "17:58-21:01", "peakControlPower": "1000",
+        "deviceSn": DEVICE_SN, "peakControlEnable": "0", "triggerSoc": "20",
+        "timeRange": "17:58-21:01", "peakControlPower": "0",
     }]
 
 
@@ -360,6 +363,7 @@ async def test_peak_power_number_reaches_payload(hass: HomeAssistant, init_integ
     """Changing Peak Control Power in the UI must change what Confirm sends."""
     entry = init_integration
     await _call(hass, "switch", "turn_on", entity_id(hass, entry, "switch", "peak_supported"))
+    await hass.async_block_till_done()
     await _call(hass, "number", "set_value", entity_id(hass, entry, "number", "peak_power"), value=30)
     with patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_create"), \
          patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_dismiss"):
@@ -371,9 +375,26 @@ async def test_peak_power_number_reaches_payload(hass: HomeAssistant, init_integ
 async def test_load_stage_rejects_open_soc_not_below_close(hass: HomeAssistant, init_integration) -> None:
     entry = init_integration
     await _call(hass, "switch", "turn_on", entity_id(hass, entry, "switch", "load_supported"))
-    await _call(hass, "number", "set_value", entity_id(hass, entry, "number", "load_relay_open_soc"), value=80)
+    await hass.async_block_till_done()
+    await _call(hass, "number", "set_value", entity_id(hass, entry, "number", "load_relay_open_soc"), value=90)
     with pytest.raises(HomeAssistantError, match="must be lower than Relay Close SOC"):
         await _press(hass, entry, "load_stage_button")
+
+
+async def test_load_stage_then_confirm(hass: HomeAssistant, init_integration, mock_api) -> None:
+    entry = init_integration
+    await _call(hass, "switch", "turn_on", entity_id(hass, entry, "switch", "load_supported"))
+    await hass.async_block_till_done()
+    await _call(hass, "number", "set_value", entity_id(hass, entry, "number", "load_relay_close_soc"), value=85)
+    await _call(hass, "number", "set_value", entity_id(hass, entry, "number", "load_relay_open_soc"), value=30)
+    with patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_create"), \
+         patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_dismiss"):
+        await _press(hass, entry, "load_stage_button")
+        assert not calls_to(mock_api, "/v2/SetLoadControlSetting")
+        await _press(hass, entry, "load_confirm_button")
+    sent = calls_to(mock_api, "/v2/SetLoadControlSetting")[-1]
+    assert sent["relayCloseSoc"] == "85"
+    assert sent["relayOpenSoc"] == "30"
 
 
 # ── Service ──────────────────────────────────────────────────────────────────

@@ -41,7 +41,7 @@ def _select_bms_devices(device_list: list) -> list:
     return bms_devices if bms_devices else device_list
 
 
-SCAN_INTERVAL_OPTIONS = ["2", "3", "5", "10", "15"]
+SCAN_INTERVAL_OPTIONS = ["1", "2", "3", "5", "10", "15"]
 
 _SECRET_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 

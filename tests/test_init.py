@@ -36,11 +36,14 @@ async def test_first_refresh_calls_every_read_endpoint(hass: HomeAssistant, init
         "/v1/device/storage/list",
         "/v1/device/realTime/data",
         "/v1/device/getLastRunningDataBySn",
-        "/v1/device/getLastPowerDataBySn",
         "/v2/GetRealTimeDataBySN",
         "/v2/GetStatusInfBySN",
+        "/v2/GetWorkModeSetting",
+        "/v2/GetBatterySetting",
     ):
         assert calls_to(mock_api, path), f"{path} was never called"
+    # Cygni skips the redundant >16 KB getLastPowerDataBySn day-history list when realTime/running data succeed.
+    assert not calls_to(mock_api, "/v1/device/getLastPowerDataBySn")
     # No write endpoint may be touched just by loading the integration.
     assert not calls_to(mock_api, "/v2/SetWorkModeSetting")
 

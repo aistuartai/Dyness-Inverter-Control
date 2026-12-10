@@ -290,9 +290,13 @@ Notes:
 
 - **TOU power is 0–10,000 W in 100 W steps** (raised from 2,000 W in Dyness Open API V1.2). Stage and the
   `set_tou_schedule` action validate range and 100 W increments before sending.
-- **No read-back for schedules.** The Dyness API cannot read the TOU, peak or load settings back, so HA shows
-  what it last sent (restored across restarts). Changes made in the Dyness app are not seen by HA, and confirming
-  from HA overwrites them.
+- **Polling interval (1–15 min):** Cygni uploads to the cloud roughly every 66 s, so 1–2 min polling gives near-live
+  telemetry without hitting Dyness's 2 req/s rate limit.
+- **Live settings read-back (v2.9.0+):** TOU schedules, Battery limits, and (when enabled) Peak/Load Control settings
+  sync automatically from the inverter on startup, after Confirm, and every 3rd poll. Local edits in HA are protected
+  from background polls until confirmed or discarded with **Sync Settings from Inverter**; every setting also exposes
+  `inverter_value`, `in_sync`, and `pending_edit` attributes. Custom weekday combinations set in the Dyness app show
+  as **Custom** and pass through unchanged when staging.
 - **Discharge groups run at a fixed power.** A TOU *Discharge* group discharges at its set power whatever the
   house is using. To keep grid import near zero in a time window, Peak Control (which follows the load) works better.
 - **Grid power sign.** HA shows grid power positive when importing; the Dyness app shows it positive when exporting.

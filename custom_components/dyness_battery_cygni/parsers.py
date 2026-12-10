@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from datetime import time as dt_time
 
 from .const import (
     SCHEMA_CYGNI,
@@ -37,8 +38,252 @@ class ParseInput:
     running_data: dict = field(default_factory=dict)
     v2_realtime_data: dict = field(default_factory=dict)
     v2_status_data: dict = field(default_factory=dict)
+    v2_work_mode_setting: dict = field(default_factory=dict)
+    v2_battery_setting: dict = field(default_factory=dict)
+    v2_peak_control_setting: dict = field(default_factory=dict)
+    v2_load_control_setting: dict = field(default_factory=dict)
+    last_time_format: str | None = None
     module_sns: list[str] = field(default_factory=list)
     module_data: dict[str, dict] = field(default_factory=dict)
+
+
+TIME_FORMAT_PACKED_BYTE = "packed_byte"
+TIME_FORMAT_HHMM = "hhmm"
+TIME_FORMAT_AMBIGUOUS = "ambiguous"
+
+# Weekday preset lookup (set-equality handles Dyness Sunday-first "6,0,1,2,3,4,5").
+_DAYS_PRESETS: list[tuple[str, frozenset[str]]] = [
+    ("Every Day", frozenset({"0", "1", "2", "3", "4", "5", "6"})),
+    ("Weekdays",  frozenset({"0", "1", "2", "3", "4"})),
+    ("Weekends",  frozenset({"5", "6"})),
+    ("Monday",    frozenset({"0"})),
+    ("Tuesday",   frozenset({"1"})),
+    ("Wednesday", frozenset({"2"})),
+    ("Thursday",  frozenset({"3"})),
+    ("Friday",    frozenset({"4"})),
+    ("Saturday",  frozenset({"5"})),
+    ("Sunday",    frozenset({"6"})),
+]
+
+
+def _split_time_token(raw: str | None) -> tuple[int, int] | None:
+    if not raw or ":" not in str(raw):
+        return None
+    parts = str(raw).strip().split(":")
+    if len(parts) != 2:
+        return None
+    try:
+        return int(parts[0]), int(parts[1])
+    except ValueError:
+        return None
+
+
+def _decode_packed_byte(p1: int, p2: int) -> dt_time | None:
+    """Decode Dyness V1.1/V1.2 read bug where HH*100+MM is split as (val>>8):(val&0xFF)."""
+    if not (0 <= p1 <= 9 and 0 <= p2 <= 255):
+        return None
+    hh, mm = divmod((p1 << 8) | p2, 100)
+    if 0 <= hh <= 23 and 0 <= mm <= 59:
+        return dt_time(hh, mm)
+    return None
+
+
+def _decode_hhmm(p1: int, p2: int) -> dt_time | None:
+    if 0 <= p1 <= 23 and 0 <= p2 <= 59:
+        return dt_time(p1, p2)
+    return None
+
+
+def _split_time_range(raw: str | None) -> tuple[str | None, str | None]:
+    if not raw:
+        return None, None
+    s = str(raw).strip()
+    sep = "~" if "~" in s else "-"
+    if sep not in s:
+        return None, None
+    parts = s.split(sep, 1)
+    return parts[0].strip(), parts[1].strip()
+
+
+def detect_time_format(raw_tokens: list[str]) -> str:
+    """Classify a batch of raw time tokens from GetWorkModeSetting / GetPeakControlSetting.
+
+    Returns TIME_FORMAT_PACKED_BYTE, TIME_FORMAT_HHMM, or TIME_FORMAT_AMBIGUOUS.
+    """
+    parsed = [p for tok in raw_tokens if (p := _split_time_token(tok)) is not None]
+    if not parsed:
+        return TIME_FORMAT_AMBIGUOUS
+    if any(p2 > 59 for _, p2 in parsed):
+        return TIME_FORMAT_PACKED_BYTE
+    if any(p1 > 9 or _decode_packed_byte(p1, p2) is None for p1, p2 in parsed):
+        return TIME_FORMAT_HHMM
+    return TIME_FORMAT_AMBIGUOUS
+
+
+def decode_time_token(raw: str | None, fmt: str) -> dt_time | None:
+    parts = _split_time_token(raw)
+    if parts is None:
+        return None
+    p1, p2 = parts
+    return _decode_packed_byte(p1, p2) if fmt == TIME_FORMAT_PACKED_BYTE else _decode_hhmm(p1, p2)
+
+
+def _match_days_preset(week: str | None) -> tuple[str | None, str | None]:
+    """Return (preset_or_Custom, raw_week_string) for a Dyness week string."""
+    if not week:
+        return None, None
+    days = [d.strip() for d in str(week).split(",") if d.strip()]
+    if not days:
+        return None, None
+    day_set = frozenset(days)
+    for label, preset in _DAYS_PRESETS:
+        if day_set == preset:
+            return label, ",".join(days)
+    return "Custom", ",".join(days)
+
+
+def parse_settings_readback(
+    work_mode_setting: dict,
+    battery_setting: dict,
+    peak_control_setting: dict,
+    load_control_setting: dict,
+    *,
+    last_confirmed_format: str | None = None,
+) -> tuple[dict, str, str]:
+    """Normalize V1.1/V1.2 Get*Setting responses into entity ref_key -> value.
+
+    Returns ``(readback, detected_format, effective_format)``.
+    """
+    raw_tokens: list[str] = []
+    groups = (work_mode_setting or {}).get("workGroups") or []
+    for g in groups:
+        if isinstance(g, dict):
+            for k in ("startTime", "endTime"):
+                if g.get(k):
+                    raw_tokens.append(str(g[k]))
+    if peak_control_setting and peak_control_setting.get("timeRange"):
+        s, e = _split_time_range(peak_control_setting.get("timeRange"))
+        if s:
+            raw_tokens.append(s)
+        if e:
+            raw_tokens.append(e)
+    if load_control_setting and load_control_setting.get("forceCloseTime"):
+        s, e = _split_time_range(load_control_setting.get("forceCloseTime"))
+        if s:
+            raw_tokens.append(s)
+        if e:
+            raw_tokens.append(e)
+
+    detected = detect_time_format(raw_tokens)
+    effective = (
+        detected
+        if detected != TIME_FORMAT_AMBIGUOUS
+        else (last_confirmed_format or TIME_FORMAT_PACKED_BYTE)
+    )
+
+    rb: dict = {}
+
+    if work_mode_setting:
+        wm = work_mode_setting.get("workMode")
+        if wm is not None and str(wm) != "":
+            rb["work_mode"] = str(wm)
+        for g in groups:
+            if not isinstance(g, dict):
+                continue
+            try:
+                num = int(g.get("batteryWorkGroup"))
+            except (TypeError, ValueError):
+                continue
+            if num not in (1, 2, 3, 4):
+                continue
+            if g.get("state") is not None:
+                rb[f"g{num}_enabled"] = str(g["state"]) == "1"
+            if g.get("startTime") is not None:
+                t = decode_time_token(g["startTime"], effective)
+                if t is not None:
+                    rb[f"g{num}_start"] = t
+            if g.get("endTime") is not None:
+                t = decode_time_token(g["endTime"], effective)
+                if t is not None:
+                    rb[f"g{num}_end"] = t
+            pwr = _to_float(g.get("power"))
+            if pwr is not None:
+                rb[f"g{num}_power"] = abs(pwr)
+            if g.get("mode") is not None:
+                rb[f"g{num}_mode"] = "Charge" if str(g["mode"]) == "0" else "Discharge"
+            preset, raw_week = _match_days_preset(g.get("week"))
+            if preset is not None:
+                rb[f"g{num}_days"] = preset
+                rb[f"g{num}_days_raw"] = raw_week
+            if g.get("dodState") is not None:
+                rb[f"g{num}_dod_enabled"] = str(g["dodState"]) == "1"
+            dod = _to_float(g.get("dod"))
+            if dod is not None:
+                rb[f"g{num}_dod"] = dod
+            if g.get("socMaxChargeState") is not None:
+                rb[f"g{num}_soc_max_enabled"] = str(g["socMaxChargeState"]) == "1"
+            soc_max = _to_float(g.get("batterySocMaxCharge"))
+            if soc_max is not None:
+                rb[f"g{num}_soc_max"] = soc_max
+
+    if battery_setting:
+        for rb_key, api_key in (
+            ("battery_on_grid_dod", "onGridDischargeDod"),
+            ("battery_off_grid_dod", "offGridDischargeDod"),
+            ("battery_charge_limit", "batteryChargeLimit"),
+            ("battery_off_grid_charge_limit", "batteryOffGridChargeLimit"),
+        ):
+            v = _to_float(battery_setting.get(api_key))
+            if v is not None:
+                rb[rb_key] = v
+
+    if peak_control_setting:
+        if peak_control_setting.get("peakControlEnable") is not None:
+            rb["peak_enabled"] = str(peak_control_setting["peakControlEnable"]) == "0"
+        for rb_key, api_key in (
+            ("peak_trigger_soc", "triggerSoc"),
+            ("peak_power", "peakControlPower"),
+        ):
+            v = _to_float(peak_control_setting.get(api_key))
+            if v is not None:
+                rb[rb_key] = v
+        s_raw, e_raw = _split_time_range(peak_control_setting.get("timeRange"))
+        if s_raw:
+            t = decode_time_token(s_raw, effective)
+            if t is not None:
+                rb["peak_start"] = t
+        if e_raw:
+            t = decode_time_token(e_raw, effective)
+            if t is not None:
+                rb["peak_end"] = t
+
+    if load_control_setting:
+        for rb_key, api_key in (
+            ("load_switch", "loadSwitch"),
+            ("load_force_off_grid_only", "forceCloseOffGridOnly"),
+            ("load_always_close_on_grid", "alwaysCloseOnGridMode"),
+        ):
+            if load_control_setting.get(api_key) is not None:
+                rb[rb_key] = str(load_control_setting[api_key]) == "0"
+        for rb_key, api_key in (
+            ("load_relay_close_soc", "relayCloseSoc"),
+            ("load_relay_open_soc", "relayOpenSoc"),
+            ("load_pv_threshold", "pvPowerThreshold"),
+        ):
+            v = _to_float(load_control_setting.get(api_key))
+            if v is not None:
+                rb[rb_key] = v
+        s_raw, e_raw = _split_time_range(load_control_setting.get("forceCloseTime"))
+        if s_raw:
+            t = decode_time_token(s_raw, effective)
+            if t is not None:
+                rb["load_force_close_start"] = t
+        if e_raw:
+            t = decode_time_token(e_raw, effective)
+            if t is not None:
+                rb["load_force_close_end"] = t
+
+    return rb, detected, effective
 
 
 def realtime_points(raw: list) -> dict:
@@ -650,6 +895,8 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
                 data[key] = v
 
         # Grid / Status
+        if data.get("createTime") is None and rd.get("dateTime"):
+            data["createTime"] = rd["dateTime"]
         data["gridStatus"]         = _GRID_STATUS.get(str(rd.get("gridStatus", "")), rd.get("gridStatus"))
         data["runModel"]           = _RUN_MODE.get(str(rd.get("runModel", "")), rd.get("runModel"))
         data["inverterWorkStatus"] = _INV_STATUS.get(str(rd.get("workStatus", "")), rd.get("workStatus"))
@@ -895,6 +1142,23 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
                     )
         except (ValueError, TypeError):  # pragma: no cover - inputs pass through _to_float
             pass
+    if (
+        src.v2_work_mode_setting
+        or src.v2_battery_setting
+        or src.v2_peak_control_setting
+        or src.v2_load_control_setting
+    ):
+        rb, detected_fmt, effective_fmt = parse_settings_readback(
+            src.v2_work_mode_setting,
+            src.v2_battery_setting,
+            src.v2_peak_control_setting,
+            src.v2_load_control_setting,
+            last_confirmed_format=src.last_time_format,
+        )
+        data["settings_readback"] = rb
+        data["settings_time_format"] = effective_fmt
+        data["settings_time_format_detected"] = detected_fmt
+
     return data, alarm_texts
 
 

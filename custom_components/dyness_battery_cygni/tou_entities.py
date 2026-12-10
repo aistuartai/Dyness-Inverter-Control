@@ -24,8 +24,8 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import DOMAIN
 from .payloads import TOU_MAX_POWER, tou_schedule
+from .settings_entities import _ReadbackMixin
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -67,7 +67,7 @@ def _ensure_refs(coordinator) -> None:
 
 # ── Base ──────────────────────────────────────────────────────────────────────
 
-class _TouBase(CoordinatorEntity, RestoreEntity):
+class _TouBase(_ReadbackMixin, CoordinatorEntity, RestoreEntity):
     _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.CONFIG
 
@@ -79,17 +79,11 @@ class _TouBase(CoordinatorEntity, RestoreEntity):
         self._group = group
         self._ref_key = ref_key
         self._attr_unique_id = f"{entry.entry_id}_tou_g{group}_{suffix}"
+        self._init_readback(ref_key)
 
     @property
     def device_info(self):
-        di = self.coordinator.device_info
-        return {
-            "identifiers": {(DOMAIN, self.coordinator.device_sn)},
-            "name": di.get("stationName", "Dyness Battery"),
-            "manufacturer": "Dyness",
-            "model": di.get("deviceModelName", "Dyness Battery"),
-            "sw_version": di.get("firmwareVersion"),
-        }
+        return self.coordinator.ha_device_info
 
     async def _register_ref(self) -> None:
         _ensure_refs(self.coordinator)
@@ -111,12 +105,20 @@ class _TouSwitch(_TouBase, SwitchEntity):
     def is_on(self) -> bool:
         return self._is_on
 
+    def _current_local_value(self) -> bool:
+        return self._is_on
+
+    def _apply_inverter_value(self, value) -> None:
+        self._is_on = bool(value)
+
     async def async_turn_on(self, **kwargs) -> None:
         self._is_on = True
+        self.mark_dirty()
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs) -> None:
         self._is_on = False
+        self.mark_dirty()
         self.async_write_ha_state()
 
     async def async_added_to_hass(self) -> None:
@@ -125,6 +127,7 @@ class _TouSwitch(_TouBase, SwitchEntity):
         state = await self.async_get_last_state()
         if state:
             self._is_on = state.state == "on"
+        self._sync_from_readback()
 
 
 def TouGroupSwitch(coordinator, entry, group: int) -> _TouSwitch:
@@ -158,6 +161,7 @@ def TouSocMaxSwitch(coordinator, entry, group: int) -> _TouSwitch:
 
 class TouTimeEntity(_TouBase, TimeEntity):
     _attr_icon = "mdi:clock-outline"
+    _is_time_entity = True
 
     def __init__(self, coordinator, entry, group: int, is_start: bool) -> None:
         label = "start" if is_start else "end"
@@ -172,8 +176,16 @@ class TouTimeEntity(_TouBase, TimeEntity):
     def native_value(self) -> dt_time:
         return self._value
 
+    def _current_local_value(self) -> dt_time:
+        return self._value
+
+    def _apply_inverter_value(self, value) -> None:
+        if isinstance(value, dt_time):
+            self._value = value
+
     async def async_set_value(self, value: dt_time) -> None:
         self._value = value
+        self.mark_dirty()
         self.async_write_ha_state()
 
     async def async_added_to_hass(self) -> None:
@@ -186,6 +198,7 @@ class TouTimeEntity(_TouBase, TimeEntity):
                 self._value = dt_time(int(parts[0]), int(parts[1]))
             except (ValueError, IndexError):
                 pass
+        self._sync_from_readback()
 
 
 # ── Selects ───────────────────────────────────────────────────────────────────
@@ -203,8 +216,16 @@ class TouModeSelect(_TouBase, SelectEntity):
     def current_option(self) -> str:
         return self._current
 
+    def _current_local_value(self) -> str:
+        return self._current
+
+    def _apply_inverter_value(self, value) -> None:
+        if value in self._attr_options:
+            self._current = value
+
     async def async_select_option(self, option: str) -> None:
         self._current = option
+        self.mark_dirty()
         self.async_write_ha_state()
 
     async def async_added_to_hass(self) -> None:
@@ -213,11 +234,12 @@ class TouModeSelect(_TouBase, SelectEntity):
         state = await self.async_get_last_state()
         if state and state.state in self._attr_options:
             self._current = state.state
+        self._sync_from_readback()
 
 
 class TouDaysSelect(_TouBase, SelectEntity):
     _attr_icon = "mdi:calendar-week"
-    _attr_options = list(DAYS_OPTIONS.keys())
+    _attr_options = [*DAYS_OPTIONS.keys(), "Custom"]
 
     def __init__(self, coordinator, entry, group: int) -> None:
         super().__init__(coordinator, entry, group, "days", f"g{group}_days")
@@ -228,8 +250,24 @@ class TouDaysSelect(_TouBase, SelectEntity):
     def current_option(self) -> str:
         return self._current
 
+    def _current_local_value(self) -> str:
+        return self._current
+
+    def _apply_inverter_value(self, value) -> None:
+        if value in self._attr_options:
+            self._current = value
+
+    def _format_inverter_attr(self, inv):
+        if inv == "Custom":
+            raw = ((self.coordinator.data or {}).get("settings_readback") or {}).get(
+                f"g{self._group}_days_raw"
+            )
+            return raw or inv
+        return inv
+
     async def async_select_option(self, option: str) -> None:
         self._current = option
+        self.mark_dirty()
         self.async_write_ha_state()
 
     async def async_added_to_hass(self) -> None:
@@ -238,6 +276,7 @@ class TouDaysSelect(_TouBase, SelectEntity):
         state = await self.async_get_last_state()
         if state and state.state in self._attr_options:
             self._current = state.state
+        self._sync_from_readback()
 
 
 # ── Numbers ───────────────────────────────────────────────────────────────────
@@ -262,8 +301,22 @@ class _TouNumber(_TouBase, NumberEntity):
     def native_value(self) -> float:
         return self._value
 
+    @property
+    def inverter_value(self) -> float | None:
+        val = self._raw_inverter_value()
+        return None if val is None else float(val)
+
+    def _current_local_value(self) -> float:
+        return self._value
+
+    def _apply_inverter_value(self, value) -> None:
+        val = float(value)
+        if self._attr_native_min_value <= val <= self._attr_native_max_value:
+            self._value = val
+
     async def async_set_native_value(self, value: float) -> None:
         self._value = value
+        self.mark_dirty()
         self.async_write_ha_state()
 
     async def async_added_to_hass(self) -> None:
@@ -275,6 +328,7 @@ class _TouNumber(_TouBase, NumberEntity):
                 self._value = float(state.state)
             except ValueError:
                 pass
+        self._sync_from_readback()
 
 
 def TouPowerNumber(coordinator, entry, group: int) -> _TouNumber:
@@ -353,14 +407,7 @@ class TouStageButton(CoordinatorEntity, ButtonEntity):
 
     @property
     def device_info(self):
-        di = self.coordinator.device_info
-        return {
-            "identifiers": {(DOMAIN, self.coordinator.device_sn)},
-            "name": di.get("stationName", "Dyness Battery"),
-            "manufacturer": "Dyness",
-            "model": di.get("deviceModelName", "Dyness Battery"),
-            "sw_version": di.get("firmwareVersion"),
-        }
+        return self.coordinator.ha_device_info
 
     async def async_press(self) -> None:
         refs = getattr(self.coordinator, "_tou_entity_refs", {})
@@ -391,14 +438,25 @@ class TouStageButton(CoordinatorEntity, ButtonEntity):
             soc_en     = refs[f"g{g}_soc_max_enabled"].is_on
             soc_max    = int(refs[f"g{g}_soc_max"].native_value)
 
+            if days_label == "Custom":
+                days_val = ((self.coordinator.data or {}).get("settings_readback") or {}).get(
+                    f"g{g}_days_raw"
+                )
+                if not days_val:
+                    raise HomeAssistantError(
+                        f"TOU Group {g}: 'Custom' days requires a custom schedule read back from the inverter"
+                    )
+            else:
+                days_val = DAYS_OPTIONS[days_label]
+
             groups.append({
                 "group":           g,
                 "enabled":         enabled,
                 "start_time":      start.strftime("%H:%M"),
                 "end_time":        end.strftime("%H:%M"),
                 "mode":            MODE_OPTIONS[mode_label],
-                "days":            DAYS_OPTIONS[days_label],
-                "days_label":      days_label,
+                "days":            days_val,
+                "days_label":      f"Custom ({days_val})" if days_label == "Custom" else days_label,
                 "power":           power,
                 "dod_enabled":     dod_en,
                 "dod":             dod,
@@ -435,14 +493,7 @@ class TouConfirmButton(CoordinatorEntity, ButtonEntity):
 
     @property
     def device_info(self):
-        di = self.coordinator.device_info
-        return {
-            "identifiers": {(DOMAIN, self.coordinator.device_sn)},
-            "name": di.get("stationName", "Dyness Battery"),
-            "manufacturer": "Dyness",
-            "model": di.get("deviceModelName", "Dyness Battery"),
-            "sw_version": di.get("firmwareVersion"),
-        }
+        return self.coordinator.ha_device_info
 
     async def async_press(self) -> None:
         staged = getattr(self.coordinator, "_staged_tou", None)
@@ -451,8 +502,36 @@ class TouConfirmButton(CoordinatorEntity, ButtonEntity):
                 "No staged TOU changes. Press 'Stage TOU Changes' first to preview."
             )
 
+        refs = getattr(self.coordinator, "_tou_entity_refs", {})
+        for g in staged:
+            num = g["group"]
+            mode_lbl = "Charge" if g["mode"] == "charge" else "Discharge"
+            days_lbl = "Custom" if str(g.get("days_label", "")).startswith("Custom") else g.get("days_label")
+            for key, expected in (
+                (f"g{num}_enabled", bool(g["enabled"])),
+                (f"g{num}_start", dt_time(*map(int, g["start_time"].split(":")))),
+                (f"g{num}_end", dt_time(*map(int, g["end_time"].split(":")))),
+                (f"g{num}_mode", mode_lbl),
+                (f"g{num}_days", days_lbl),
+                (f"g{num}_power", float(g["power"])),
+                (f"g{num}_dod_enabled", bool(g["dod_enabled"])),
+                (f"g{num}_dod", float(g["dod"])),
+                (f"g{num}_soc_max_enabled", bool(g["soc_max_enabled"])),
+                (f"g{num}_soc_max", float(g["soc_max"])),
+            ):
+                if key in refs and expected is not None:
+                    refs[key].mark_confirmed(expected)
+
         _LOGGER.info("Dyness TOU: confirmed — sending staged schedule to inverter")
-        await self.coordinator.async_set_tou_schedule(staged)
+        try:
+            await self.coordinator.async_set_tou_schedule(staged)
+        except Exception:
+            for g in staged:
+                num = g["group"]
+                for suffix in ("enabled", "start", "end", "mode", "days", "power", "dod_enabled", "dod", "soc_max_enabled", "soc_max"):
+                    if (ref := refs.get(f"g{num}_{suffix}")) is not None:
+                        ref.mark_dirty()
+            raise
 
         self.coordinator._staged_tou = None
         pn_async_dismiss(self.hass, notification_id=_NOTIFICATION_STAGE)

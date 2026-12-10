@@ -1,0 +1,10 @@
+{
+  "code": "200",
+  "data": {
+    "peakControlEnable": "0",
+    "triggerSoc": "20",
+    "timeRange": "07:08-08:52",
+    "peakControlPower": "0"
+  },
+  "info": "Request successful"
+}

@@ -39,6 +39,10 @@ READ_ENDPOINTS: dict[str, str] = {
     "/v1/device/getLastPowerDataBySn": "v1_device_getLastPowerDataBySn",
     "/v2/GetRealTimeDataBySN": "v2_GetRealTimeDataBySN",
     "/v2/GetStatusInfBySN": "v2_GetStatusInfBySN",
+    "/v2/GetWorkModeSetting": "v2_GetWorkModeSetting",
+    "/v2/GetBatterySetting": "v2_GetBatterySetting",
+    "/v2/GetPeakControlSetting": "v2_GetPeakControlSetting",
+    "/v2/GetLoadControlSetting": "v2_GetLoadControlSetting",
 }
 
 WRITE_ENDPOINTS = (
@@ -60,6 +64,13 @@ def calls_to(aioclient_mock: AiohttpClientMocker, path: str) -> list[dict]:
     url = f"{URL_PREFIX}{path}"
     return [json.loads(data) for _method, req_url, data, _headers in aioclient_mock.mock_calls
             if str(req_url) == url]
+
+
+def override_endpoint(aioclient_mock: AiohttpClientMocker, path: str, payload: dict, *, status: int = 200) -> None:
+    """Replace the registered mock for a single endpoint without clearing other endpoints."""
+    url = f"{URL_PREFIX}{path}"
+    aioclient_mock._mocks = [m for m in aioclient_mock._mocks if str(m.url) != url]
+    aioclient_mock.post(url, json=payload, status=status)
 
 
 def entity_id(hass: HomeAssistant, entry: MockConfigEntry, domain: str, suffix: str) -> str:

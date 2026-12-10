@@ -10,7 +10,6 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import DOMAIN
 from .tou_entities import TouModeSelect, TouDaysSelect
 
 _LOGGER = logging.getLogger(__name__)
@@ -57,14 +56,7 @@ class DynessWorkModeSelect(CoordinatorEntity, SelectEntity):
 
     @property
     def device_info(self):
-        di = self.coordinator.device_info
-        return {
-            "identifiers": {(DOMAIN, self.coordinator.device_sn)},
-            "name": di.get("stationName", "Dyness Battery"),
-            "manufacturer": "Dyness",
-            "model": di.get("deviceModelName", "Dyness Battery"),
-            "sw_version": di.get("firmwareVersion"),
-        }
+        return self.coordinator.ha_device_info
 
     @property
     def available(self) -> bool:
@@ -72,7 +64,8 @@ class DynessWorkModeSelect(CoordinatorEntity, SelectEntity):
 
     def _option_from_coordinator(self) -> str | None:
         data = self.coordinator.data or {}
-        raw = data.get("runModel")
+        rb = data.get("settings_readback") or {}
+        raw = rb.get("work_mode") if rb.get("work_mode") is not None else data.get("runModel")
         if raw is None:
             return None
         if raw in WORK_MODE_LABELS:

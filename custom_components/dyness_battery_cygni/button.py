@@ -9,6 +9,7 @@ from .settings_entities import (
     BatteryStageButton, BatteryConfirmButton,
     PeakStageButton, PeakConfirmButton,
     LoadStageButton, LoadConfirmButton,
+    SyncSettingsButton,
 )
 
 
@@ -25,4 +26,5 @@ async def async_setup_entry(
         PeakConfirmButton(coordinator, entry),
         LoadStageButton(coordinator, entry),
         LoadConfirmButton(coordinator, entry),
+        SyncSettingsButton(coordinator, entry),
     ])

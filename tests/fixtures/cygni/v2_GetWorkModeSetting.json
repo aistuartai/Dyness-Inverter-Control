@@ -1,0 +1,61 @@
+{
+  "code": "200",
+  "data": {
+    "workMode": "3",
+    "workGroups": [
+      {
+        "batteryWorkGroup": 1,
+        "state": "1",
+        "startTime": "04:178",
+        "endTime": "05:178",
+        "power": "10000",
+        "mode": "0",
+        "week": "6,0,1,2,3,4,5",
+        "dodState": "0",
+        "dod": "85",
+        "socMaxChargeState": "1",
+        "batterySocMaxCharge": "100"
+      },
+      {
+        "batteryWorkGroup": 2,
+        "state": "0",
+        "startTime": "07:08",
+        "endTime": "08:52",
+        "power": "600",
+        "mode": "1",
+        "week": "6,0,1,2,3,4,5",
+        "dodState": "1",
+        "dod": "50",
+        "socMaxChargeState": "0",
+        "batterySocMaxCharge": "95"
+      },
+      {
+        "batteryWorkGroup": 3,
+        "state": "0",
+        "startTime": "01:44",
+        "endTime": "03:132",
+        "power": "9000",
+        "mode": "0",
+        "week": "1",
+        "dodState": "0",
+        "dod": "20",
+        "socMaxChargeState": "0",
+        "batterySocMaxCharge": "95"
+      },
+      {
+        "batteryWorkGroup": 4,
+        "state": "0",
+        "startTime": "06:175",
+        "endTime": "06:215",
+        "power": "8000",
+        "mode": "0",
+        "week": "6,0,1,2,3,4,5",
+        "dodState": "0",
+        "dod": "80",
+        "socMaxChargeState": "1",
+        "batterySocMaxCharge": "99"
+      }
+    ]
+  },
+  "info": "Request successful"
+}

@@ -5,6 +5,9 @@ from datetime import timedelta
 
 import aiohttp
 
+from homeassistant.components.persistent_notification import (
+    async_create as pn_async_create,
+)
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -14,7 +17,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
 from . import payloads
-from .api import DynessApiClient
+from .api import REQUEST_TIMEOUT, DynessApiClient
 from .const import (  # noqa: F401 — re-exported for the platform modules
     _BMS_SUFFIXES,
     CONF_SCAN_INTERVAL_MINUTES,
@@ -36,7 +39,14 @@ from .const import (  # noqa: F401 — re-exported for the platform modules
     _scan_interval_for_modules,
     _to_float,
 )
-from .parsers import ParseInput, build_data, flatten_v2, parse_module_points, realtime_points
+from .parsers import (
+    TIME_FORMAT_AMBIGUOUS,
+    ParseInput,
+    build_data,
+    flatten_v2,
+    parse_module_points,
+    realtime_points,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -148,8 +158,6 @@ class DynessDataCoordinator(DataUpdateCoordinator):
         self._user_scan_interval = scan_interval_minutes
         super().__init__(hass, _LOGGER, config_entry=config_entry, name=DOMAIN,
                          update_interval=timedelta(minutes=scan_interval_minutes))
-        self.api_id     = api_id
-        self.api_secret = api_secret
         self.api_base   = api_base
         self.device_sn  = device_sn
         self.dongle_sn  = dongle_sn
@@ -163,7 +171,14 @@ class DynessDataCoordinator(DataUpdateCoordinator):
         self.running_data: dict = {}             # getLastRunningDataBySn
         self.v2_realtime_data: dict = {}         # GetRealTimeDataBySN (v2)
         self.v2_status_data: dict = {}           # GetStatusInfBySN (v2)
+        self.v2_work_mode_setting: dict = {}     # GetWorkModeSetting (v2)
+        self.v2_battery_setting: dict = {}       # GetBatterySetting (v2)
+        self.v2_peak_control_setting: dict = {}  # GetPeakControlSetting (v2)
+        self.v2_load_control_setting: dict = {}  # GetLoadControlSetting (v2)
         self._v2_unavailable: bool = False       # True after first 404 — skip until reset
+        self._force_settings_fetch: bool = False
+        self._last_confirmed_time_format: str | None = None
+        self._time_format_notified: bool = False
         self._last_alarm_texts: list = []        # track alarm state to avoid repeated notifications
 
         self._bound: bool = False
@@ -171,6 +186,115 @@ class DynessDataCoordinator(DataUpdateCoordinator):
         self._module_sns: list[str] = []
         self._storage_list_cycle: int = 0  # Zähler für storage/list Throttling
         self._v2_cycle: int = 0            # Zähler für v2-API Throttling
+
+    @property
+    def ha_device_info(self) -> dict:
+        """Shared HA DeviceInfo dict for all entities on the main device."""
+        di = self.device_info
+        return {
+            "identifiers": {(DOMAIN, self.device_sn)},
+            "name": di.get("stationName", "Dyness Battery"),
+            "manufacturer": "Dyness",
+            "model": di.get("deviceModelName", "Dyness Battery"),
+            "sw_version": di.get("firmwareVersion"),
+        }
+
+    def _is_feature_supported(self, ref_key: str) -> bool:
+        ref = getattr(self, "_settings_entity_refs", {}).get(ref_key)
+        return bool(ref and ref.is_on)
+
+    def _has_budget(self, deadline: float | None) -> bool:
+        if deadline is None:
+            return True
+        return (deadline - asyncio.get_running_loop().time()) >= (REQUEST_TIMEOUT + 5)
+
+    async def _fetch_settings(self, deadline: float | None = None) -> None:
+        """Fetch V1.1/V1.2 settings read-back endpoints within the remaining poll budget."""
+        if self._v2_unavailable or not self.device_sn:
+            return
+        v2_body = {"deviceSn": self.device_sn}
+        targets: list[tuple[str, str]] = [
+            ("/v2/GetWorkModeSetting", "v2_work_mode_setting"),
+            ("/v2/GetBatterySetting", "v2_battery_setting"),
+        ]
+        if self._is_feature_supported("peak_supported"):
+            targets.append(("/v2/GetPeakControlSetting", "v2_peak_control_setting"))
+        if self._is_feature_supported("load_supported"):
+            targets.append(("/v2/GetLoadControlSetting", "v2_load_control_setting"))
+
+        for path, attr in targets:
+            if not self._has_budget(deadline):
+                _LOGGER.debug("Dyness: skipping %s — poll time budget low", path)
+                break
+            try:
+                res = await self._client.call(path, v2_body)
+                if _is_success(res):
+                    setattr(self, attr, res.get("data", {}) or {})
+                elif res.get("status") == 404 or res.get("code") == "404":
+                    _LOGGER.debug("Dyness %s not available (404)", path)
+            except Exception as e:
+                _LOGGER.debug("Dyness %s: %s", path, e)
+
+    async def async_refresh_settings(self) -> None:
+        """Immediately pull settings read-back from the inverter and push to entities."""
+        await self._fetch_settings()
+        self._force_settings_fetch = False
+        if self.data is not None:
+            data, _ = build_data(self._build_parse_input(), dict(self.data))
+            self._handle_time_format_change(data.get("settings_time_format_detected"))
+            self.async_set_updated_data(data)
+
+    def _build_parse_input(self) -> ParseInput:
+        return ParseInput(
+            device_sn=self.device_sn,
+            station_info=self.station_info,
+            device_info=self.device_info,
+            storage_info=self.storage_info,
+            realtime_data=self.realtime_data,
+            running_data=self.running_data,
+            v2_realtime_data=self.v2_realtime_data,
+            v2_status_data=self.v2_status_data,
+            v2_work_mode_setting=self.v2_work_mode_setting,
+            v2_battery_setting=self.v2_battery_setting,
+            v2_peak_control_setting=self.v2_peak_control_setting,
+            v2_load_control_setting=self.v2_load_control_setting,
+            last_time_format=self._last_confirmed_time_format,
+            module_sns=self._module_sns,
+            module_data=self.module_data,
+        )
+
+    def _handle_time_format_change(self, detected_fmt: str | None) -> None:
+        """Track confirmed time encoding and notify loudly if Dyness changes it."""
+        if not detected_fmt or detected_fmt == TIME_FORMAT_AMBIGUOUS:
+            if detected_fmt == TIME_FORMAT_AMBIGUOUS:
+                _LOGGER.debug(
+                    "Dyness settings time format ambiguous; using %s",
+                    self._last_confirmed_time_format or "packed_byte",
+                )
+            return
+        if (
+            self._last_confirmed_time_format is not None
+            and detected_fmt != self._last_confirmed_time_format
+        ):
+            _LOGGER.warning(
+                "Dyness settings time format changed from %s to %s — parser switched automatically",
+                self._last_confirmed_time_format,
+                detected_fmt,
+            )
+            if not self._time_format_notified:
+                self._time_format_notified = True
+                pn_async_create(
+                    self.hass,
+                    message=(
+                        f"Dyness changed the settings read-back time format from "
+                        f"`{self._last_confirmed_time_format}` to `{detected_fmt}` on "
+                        f"{self.device_sn}. The integration switched parsers automatically — "
+                        "please verify your TOU/Peak times in Home Assistant."
+                    ),
+                    title="Dyness API Time Format Changed",
+                    notification_id=f"dyness_time_format_changed_{self.device_sn}",
+                )
+        self._last_confirmed_time_format = detected_fmt
 
     # ── Control methods ───────────────────────────────────────────────────────
 
@@ -184,6 +308,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
             )
             raise HomeAssistantError(f"Dyness {label} failed: {info}{hint}")
         _LOGGER.info("Dyness %s: success (device %s)", label, self.device_sn)
+        self._force_settings_fetch = True
         await self.async_request_refresh()
 
     async def async_set_work_mode(self, mode: str) -> None:
@@ -236,6 +361,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self):
         try:
+            deadline = asyncio.get_running_loop().time() + 90.0
             async with asyncio.timeout(90):
 
                 # ── Auto-Discovery BMS SN (einmalig) ─────────────────────
@@ -443,24 +569,70 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                 except Exception as e:
                     _LOGGER.warning("Dyness getLastRunningDataBySn nicht erreichbar: %s", e)
 
-                # ── v2 API Daten (alle 3 Zyklen, skip if unavailable) ────
-                self._v2_cycle = (self._v2_cycle + 1) % 3
-                if not self._v2_unavailable and (self._v2_cycle == 0 or not self.v2_realtime_data):
-                    v2_body = {"deviceSn": self.device_sn}
-                    try:
-                        v2_result = await self._client.call(
-                            "/v2/GetRealTimeDataBySN", v2_body
+                # ── Leistungsdaten (core — before optional v2/settings) ──
+                # On Cygni, realTime/data + getLastRunningDataBySn supply every sensor (and
+                # overwrite getLastPowerDataBySn's SOC/power/current); skipping the >16 KB
+                # day-history call saves a large request every poll unless both failed.
+                model_name = (
+                    self.device_info.get("deviceModelName")
+                    or self.storage_info.get("deviceModelName")
+                    or ""
+                )
+                skip_power_call = (
+                    _detect_schema(model_name, self.realtime_data) == SCHEMA_CYGNI
+                    and bool(self.realtime_data or self.running_data)
+                )
+                if skip_power_call:
+                    data = {}
+                else:
+                    # UpdateFailed nur noch bei Totalausfall.
+                    # Bei Teilerfolg (z.B. realTime/data OK, getLastPowerDataBySn fehlerhaft)
+                    # letzten gültigen Stand behalten statt alle Sensoren unavailable zu machen.
+                    body = {"pageNo": 1, "pageSize": 1, "deviceSn": self.device_sn}
+                    if self.dongle_sn:
+                        body["collectorSn"] = self.dongle_sn
+                    result = await self._client.call(
+                        "/v1/device/getLastPowerDataBySn", body
+                    )
+                    code = str(result.get("code", ""))
+                    _power_data_ok = code in ("0", "200") or result.get("code") == 0
+                    if not _power_data_ok:
+                        _LOGGER.warning(
+                            "Dyness getLastPowerDataBySn fehlgeschlagen – Code %s: %s (deviceSn=%s) "
+                            "— behalte letzten Stand",
+                            code, result.get("info"), self.device_sn,
                         )
-                        if _is_success(v2_result):
-                            # Response is nested (gridInfo, batteryInfo, ...): flatten into one dict
-                            self.v2_realtime_data = flatten_v2(v2_result.get("data", {}) or {})
-                        elif v2_result.get("status") == 404 or v2_result.get("code") == "404":
-                            _LOGGER.info("Dyness v2 API not available on this server/account — skipping v2 sensors")
-                            self._v2_unavailable = True
-                    except Exception as e:
-                        _LOGGER.debug("Dyness v2 GetRealTimeDataBySN: %s", e)
+                        # Totalausfall: auch realTime/data leer → jetzt UpdateFailed
+                        if not self.realtime_data and not self.running_data:
+                            raise UpdateFailed(
+                                f"Dyness API Fehler (Code {code}): {result.get('info', 'Unbekannt')} "
+                                f"– deviceSn={self.device_sn}"
+                            )
+                        # Teilerfolg: anderen Daten wurden bereits aktualisiert → weiter
+                        data = {}
+                    else:
+                        data = result.get("data", {})
 
-                    if not self._v2_unavailable:
+                # ── v2 API Daten (alle 3 Zyklen, budget-guarded) ─────────
+                self._v2_cycle = (self._v2_cycle + 1) % 3
+                run_v2 = (not self._v2_unavailable) and (self._v2_cycle == 0 or not self.v2_realtime_data)
+                if run_v2:
+                    v2_body = {"deviceSn": self.device_sn}
+                    if self._has_budget(deadline):
+                        try:
+                            v2_result = await self._client.call(
+                                "/v2/GetRealTimeDataBySN", v2_body
+                            )
+                            if _is_success(v2_result):
+                                # Response is nested (gridInfo, batteryInfo, ...): flatten into one dict
+                                self.v2_realtime_data = flatten_v2(v2_result.get("data", {}) or {})
+                            elif v2_result.get("status") == 404 or v2_result.get("code") == "404":
+                                _LOGGER.info("Dyness v2 API not available on this server/account — skipping v2 sensors")
+                                self._v2_unavailable = True
+                        except Exception as e:
+                            _LOGGER.debug("Dyness v2 GetRealTimeDataBySN: %s", e)
+
+                    if not self._v2_unavailable and self._has_budget(deadline):
                         try:
                             v2_result = await self._client.call(
                                 "/v2/GetStatusInfBySN", v2_body
@@ -470,47 +642,12 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                         except Exception as e:
                             _LOGGER.debug("Dyness v2 GetStatusInfBySN: %s", e)
 
-                # ── Leistungsdaten (bei jedem Update) ────────────────────
-                # UpdateFailed nur noch bei Totalausfall.
-                # Bei Teilerfolg (z.B. realTime/data OK, getLastPowerDataBySn fehlerhaft)
-                # letzten gültigen Stand behalten statt alle Sensoren unavailable zu machen.
-                body = {"pageNo": 1, "pageSize": 1, "deviceSn": self.device_sn}
-                if self.dongle_sn:
-                    body["collectorSn"] = self.dongle_sn
-                result = await self._client.call(
-                    "/v1/device/getLastPowerDataBySn", body
-                )
-                code = str(result.get("code", ""))
-                _power_data_ok = code in ("0", "200") or result.get("code") == 0
-                if not _power_data_ok:
-                    _LOGGER.warning(
-                        "Dyness getLastPowerDataBySn fehlgeschlagen – Code %s: %s (deviceSn=%s) "
-                        "— behalte letzten Stand",
-                        code, result.get("info"), self.device_sn,
-                    )
-                    # Totalausfall: auch realTime/data leer → jetzt UpdateFailed
-                    if not self.realtime_data and not self.running_data:
-                        raise UpdateFailed(
-                            f"Dyness API Fehler (Code {code}): {result.get('info', 'Unbekannt')} "
-                            f"– deviceSn={self.device_sn}"
-                        )
-                    # Teilerfolg: anderen Daten wurden bereits aktualisiert → weiter
-                    data = {}
-                else:
-                    data = result.get("data", {})
+                if not self._v2_unavailable and (run_v2 or self._force_settings_fetch or not self.v2_work_mode_setting):
+                    self._force_settings_fetch = False
+                    await self._fetch_settings(deadline=deadline)
 
-                data, alarm_texts = build_data(ParseInput(
-                    device_sn=self.device_sn,
-                    station_info=self.station_info,
-                    device_info=self.device_info,
-                    storage_info=self.storage_info,
-                    realtime_data=self.realtime_data,
-                    running_data=self.running_data,
-                    v2_realtime_data=self.v2_realtime_data,
-                    v2_status_data=self.v2_status_data,
-                    module_sns=self._module_sns,
-                    module_data=self.module_data,
-                ), data)
+                data, alarm_texts = build_data(self._build_parse_input(), data)
+                self._handle_time_format_change(data.get("settings_time_format_detected"))
                 self._notify_alarms(alarm_texts)
                 return data
 

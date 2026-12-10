@@ -8,6 +8,7 @@ and Load Control per V1.2 spec and hardware verification).
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import time as dt_time
 
@@ -21,14 +22,15 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.components.time import TimeEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfPower
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import DOMAIN
-
 _LOGGER = logging.getLogger(__name__)
+
+_PENDING_CONFIRM_TTL = 120.0  # seconds to hold confirmed value if cloud read-back lags
 
 _NOTIFICATION_BATTERY  = "dyness_battery_settings_stage"
 _NOTIFICATION_PEAK     = "dyness_peak_settings_stage"
@@ -41,28 +43,139 @@ def _ensure_refs(coordinator) -> None:
         coordinator._settings_entity_refs = {}
 
 
+# ── Shared read-back + dirty-edit mixin ──────────────────────────────────────
+
+class _ReadbackMixin:
+    """Auto-syncs an entity from coordinator ``settings_readback`` unless edited locally.
+
+    Protects both manual UI edits and multi-step automations from being clobbered by
+    background polls, and holds confirmed values until cloud read-back catches up (or TTL).
+    """
+
+    _readback_key: str | None = None
+    _fallback_data_key: str | None = None
+    _is_time_entity: bool = False
+
+    def _init_readback(
+        self, readback_key: str | None, fallback_data_key: str | None = None
+    ) -> None:
+        self._readback_key = readback_key
+        self._fallback_data_key = fallback_data_key
+        self._dirty: bool = False
+        self._pending_expected = None
+        self._pending_until: float = 0.0
+
+    def mark_dirty(self) -> None:
+        self._dirty = True
+        self._pending_expected = None
+        self._pending_until = 0.0
+
+    def mark_confirmed(self, expected_value) -> None:
+        self._dirty = False
+        self._pending_expected = expected_value
+        try:
+            self._pending_until = asyncio.get_running_loop().time() + _PENDING_CONFIRM_TTL
+        except RuntimeError:
+            self._pending_until = 0.0
+
+    def clear_local_edits(self) -> None:
+        self._dirty = False
+        self._pending_expected = None
+        self._pending_until = 0.0
+
+    def _raw_inverter_value(self):
+        data = self.coordinator.data or {}
+        if self._readback_key is not None:
+            rb = data.get("settings_readback")
+            if isinstance(rb, dict) and self._readback_key in rb:
+                return rb[self._readback_key]
+        if self._fallback_data_key is not None:
+            val = data.get(self._fallback_data_key)
+            if val is not None:
+                return val
+        return None
+
+    @property
+    def inverter_value(self):
+        return self._raw_inverter_value()
+
+    def _current_local_value(self):  # pragma: no cover - implemented by subclasses
+        raise NotImplementedError
+
+    def _apply_inverter_value(self, value) -> None:  # pragma: no cover - implemented by subclasses
+        raise NotImplementedError
+
+    def _values_match(self, inv, local) -> bool:
+        return inv == local
+
+    def _format_inverter_attr(self, inv):
+        if isinstance(inv, dt_time):
+            return inv.strftime("%H:%M")
+        return inv
+
+    def _sync_from_readback(self) -> None:
+        inv = self.inverter_value
+        if inv is None or self._dirty:
+            return
+        if self._pending_expected is not None:
+            try:
+                now = asyncio.get_running_loop().time()
+            except RuntimeError:
+                now = self._pending_until
+            if self._values_match(inv, self._pending_expected) or now >= self._pending_until:
+                self._pending_expected = None
+                self._pending_until = 0.0
+            else:
+                return
+        self._apply_inverter_value(inv)
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._sync_from_readback()
+        self.async_write_ha_state()
+
+    @property
+    def extra_state_attributes(self) -> dict | None:
+        inv = self.inverter_value
+        if inv is None:
+            return None
+        attrs: dict = {
+            "inverter_value": self._format_inverter_attr(inv),
+            "in_sync": self._values_match(inv, self._current_local_value()),
+            "pending_edit": self._dirty,
+        }
+        if self._is_time_entity:
+            fmt = (self.coordinator.data or {}).get("settings_time_format")
+            if fmt:
+                attrs["time_format"] = fmt
+        return attrs
+
+
 # ── Base ──────────────────────────────────────────────────────────────────────
 
-class _SettingsBase(CoordinatorEntity, RestoreEntity):
+class _SettingsBase(_ReadbackMixin, CoordinatorEntity, RestoreEntity):
     _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.CONFIG
 
-    def __init__(self, coordinator, entry: ConfigEntry, uid_suffix: str, ref_key: str) -> None:
+    def __init__(
+        self,
+        coordinator,
+        entry: ConfigEntry,
+        uid_suffix: str,
+        ref_key: str,
+        *,
+        readback_key: str | None = None,
+        fallback_data_key: str | None = None,
+    ) -> None:
         super().__init__(coordinator)
         self._entry = entry
         self._ref_key = ref_key
         self._attr_unique_id = f"{entry.entry_id}_{uid_suffix}"
+        self._init_readback(readback_key, fallback_data_key)
 
     @property
     def device_info(self):
-        di = self.coordinator.device_info
-        return {
-            "identifiers": {(DOMAIN, self.coordinator.device_sn)},
-            "name": di.get("stationName", "Dyness Battery"),
-            "manufacturer": "Dyness",
-            "model": di.get("deviceModelName", "Dyness Battery"),
-            "sw_version": di.get("firmwareVersion"),
-        }
+        return self.coordinator.ha_device_info
 
     async def _register_ref(self) -> None:
         _ensure_refs(self.coordinator)
@@ -72,22 +185,47 @@ class _SettingsBase(CoordinatorEntity, RestoreEntity):
 # ── Generic switch ────────────────────────────────────────────────────────────
 
 class _SettingsSwitch(_SettingsBase, SwitchEntity):
-    def __init__(self, coordinator, entry, uid_suffix, ref_key, default_on, icon, tk) -> None:
-        super().__init__(coordinator, entry, uid_suffix, ref_key)
+    def __init__(
+        self,
+        coordinator,
+        entry,
+        uid_suffix,
+        ref_key,
+        default_on,
+        icon,
+        tk,
+        *,
+        readback_key: str | None = None,
+        refresh_on_enable: bool = False,
+    ) -> None:
+        super().__init__(coordinator, entry, uid_suffix, ref_key, readback_key=readback_key)
         self._attr_translation_key = tk
         self._attr_icon = icon
         self._is_on: bool = default_on
+        self._refresh_on_enable = refresh_on_enable
 
     @property
     def is_on(self) -> bool:
         return self._is_on
 
+    def _current_local_value(self) -> bool:
+        return self._is_on
+
+    def _apply_inverter_value(self, value) -> None:
+        self._is_on = bool(value)
+
     async def async_turn_on(self, **kwargs) -> None:
         self._is_on = True
+        if self._readback_key is not None:
+            self.mark_dirty()
         self.async_write_ha_state()
+        if self._refresh_on_enable:
+            self.hass.async_create_task(self.coordinator.async_refresh_settings())
 
     async def async_turn_off(self, **kwargs) -> None:
         self._is_on = False
+        if self._readback_key is not None:
+            self.mark_dirty()
         self.async_write_ha_state()
 
     async def async_added_to_hass(self) -> None:
@@ -96,6 +234,7 @@ class _SettingsSwitch(_SettingsBase, SwitchEntity):
         state = await self.async_get_last_state()
         if state:
             self._is_on = state.state == "on"
+        self._sync_from_readback()
 
 
 # ── Generic number ────────────────────────────────────────────────────────────
@@ -104,10 +243,29 @@ class _SettingsNumber(_SettingsBase, NumberEntity):
     _attr_mode = NumberMode.SLIDER
 
     def __init__(
-        self, coordinator, entry, uid_suffix, ref_key,
-        min_v, max_v, step, unit, icon, tk, default, readback_key: str | None = None
+        self,
+        coordinator,
+        entry,
+        uid_suffix,
+        ref_key,
+        min_v,
+        max_v,
+        step,
+        unit,
+        icon,
+        tk,
+        default,
+        readback_key: str | None = None,
+        fallback_data_key: str | None = None,
     ) -> None:
-        super().__init__(coordinator, entry, uid_suffix, ref_key)
+        super().__init__(
+            coordinator,
+            entry,
+            uid_suffix,
+            ref_key,
+            readback_key=readback_key,
+            fallback_data_key=fallback_data_key,
+        )
         self._attr_translation_key = tk
         self._attr_native_min_value = min_v
         self._attr_native_max_value = max_v
@@ -115,8 +273,6 @@ class _SettingsNumber(_SettingsBase, NumberEntity):
         self._attr_native_unit_of_measurement = unit
         self._attr_icon = icon
         self._value: float = float(default)
-        # Coordinator data key holding what the inverter actually reports for this setting.
-        self._readback_key = readback_key
 
     @property
     def native_value(self) -> float:
@@ -124,21 +280,20 @@ class _SettingsNumber(_SettingsBase, NumberEntity):
 
     @property
     def inverter_value(self) -> float | None:
-        """The value the inverter reports, or None when the API has no read-back for it."""
-        if self._readback_key is None:
-            return None
-        value = (self.coordinator.data or {}).get(self._readback_key)
-        return None if value is None else float(value)
+        val = self._raw_inverter_value()
+        return None if val is None else float(val)
 
-    @property
-    def extra_state_attributes(self) -> dict | None:
-        inverter_value = self.inverter_value
-        if inverter_value is None:
-            return None
-        return {"inverter_value": inverter_value, "in_sync": inverter_value == self._value}
+    def _current_local_value(self) -> float:
+        return self._value
+
+    def _apply_inverter_value(self, value) -> None:
+        val = float(value)
+        if self._attr_native_min_value <= val <= self._attr_native_max_value:
+            self._value = val
 
     async def async_set_native_value(self, value: float) -> None:
         self._value = value
+        self.mark_dirty()
         self.async_write_ha_state()
 
     async def async_added_to_hass(self) -> None:
@@ -150,15 +305,27 @@ class _SettingsNumber(_SettingsBase, NumberEntity):
                 self._value = float(state.state)
             except ValueError:
                 pass
+        self._sync_from_readback()
 
 
 # ── Generic time ──────────────────────────────────────────────────────────────
 
 class _SettingsTime(_SettingsBase, TimeEntity):
     _attr_icon = "mdi:clock-outline"
+    _is_time_entity = True
 
-    def __init__(self, coordinator, entry, uid_suffix, ref_key, default: dt_time, tk) -> None:
-        super().__init__(coordinator, entry, uid_suffix, ref_key)
+    def __init__(
+        self,
+        coordinator,
+        entry,
+        uid_suffix,
+        ref_key,
+        default: dt_time,
+        tk,
+        *,
+        readback_key: str | None = None,
+    ) -> None:
+        super().__init__(coordinator, entry, uid_suffix, ref_key, readback_key=readback_key)
         self._attr_translation_key = tk
         self._value: dt_time = default
 
@@ -166,8 +333,16 @@ class _SettingsTime(_SettingsBase, TimeEntity):
     def native_value(self) -> dt_time:
         return self._value
 
+    def _current_local_value(self) -> dt_time:
+        return self._value
+
+    def _apply_inverter_value(self, value) -> None:
+        if isinstance(value, dt_time):
+            self._value = value
+
     async def async_set_value(self, value: dt_time) -> None:
         self._value = value
+        self.mark_dirty()
         self.async_write_ha_state()
 
     async def async_added_to_hass(self) -> None:
@@ -180,6 +355,7 @@ class _SettingsTime(_SettingsBase, TimeEntity):
                 self._value = dt_time(int(parts[0]), int(parts[1]))
             except (ValueError, IndexError):
                 pass
+        self._sync_from_readback()
 
 
 # ── Battery setting entities ──────────────────────────────────────────────────
@@ -191,14 +367,16 @@ def make_battery_entities(coordinator, entry):
             uid_suffix="battery_on_grid_dod", ref_key="battery_on_grid_dod",
             min_v=0, max_v=95, step=5, unit="%",
             icon="mdi:battery-arrow-down-outline",
-            tk="battery_on_grid_dod", default=20, readback_key="onGridDischargeDepth",
+            tk="battery_on_grid_dod", default=20,
+            readback_key="battery_on_grid_dod", fallback_data_key="onGridDischargeDepth",
         ),
         _SettingsNumber(
             coordinator, entry,
             uid_suffix="battery_off_grid_dod", ref_key="battery_off_grid_dod",
             min_v=0, max_v=95, step=5, unit="%",
             icon="mdi:battery-arrow-down-outline",
-            tk="battery_off_grid_dod", default=20, readback_key="offGridDischargeDepth",
+            tk="battery_off_grid_dod", default=20,
+            readback_key="battery_off_grid_dod", fallback_data_key="offGridDischargeDepth",
         ),
         _SettingsNumber(
             coordinator, entry,
@@ -206,6 +384,7 @@ def make_battery_entities(coordinator, entry):
             min_v=10, max_v=100, step=5, unit="%",
             icon="mdi:battery-arrow-up-outline",
             tk="battery_charge_limit", default=100,
+            readback_key="battery_charge_limit",
         ),
         _SettingsNumber(
             coordinator, entry,
@@ -213,6 +392,7 @@ def make_battery_entities(coordinator, entry):
             min_v=10, max_v=100, step=5, unit="%",
             icon="mdi:battery-arrow-up-outline",
             tk="battery_off_grid_charge_limit", default=100,
+            readback_key="battery_off_grid_charge_limit",
         ),
     ]
 
@@ -225,30 +405,30 @@ def make_peak_entities(coordinator, entry):
             coordinator, entry,
             uid_suffix="peak_supported", ref_key="peak_supported",
             default_on=False, icon="mdi:help-circle-outline",
-            tk="peak_supported",
+            tk="peak_supported", refresh_on_enable=True,
         ),
         _SettingsSwitch(
             coordinator, entry,
             uid_suffix="peak_enabled", ref_key="peak_enabled",
             default_on=False, icon="mdi:chart-bell-curve",
-            tk="peak_enabled",
+            tk="peak_enabled", readback_key="peak_enabled",
         ),
         _SettingsNumber(
             coordinator, entry,
             uid_suffix="peak_trigger_soc", ref_key="peak_trigger_soc",
             min_v=0, max_v=100, step=5, unit="%",
             icon="mdi:battery-50",
-            tk="peak_trigger_soc", default=50,
+            tk="peak_trigger_soc", default=50, readback_key="peak_trigger_soc",
         ),
         _SettingsTime(
             coordinator, entry,
             uid_suffix="peak_start", ref_key="peak_start",
-            default=dt_time(16, 0), tk="peak_start",
+            default=dt_time(16, 0), tk="peak_start", readback_key="peak_start",
         ),
         _SettingsTime(
             coordinator, entry,
             uid_suffix="peak_end", ref_key="peak_end",
-            default=dt_time(21, 0), tk="peak_end",
+            default=dt_time(21, 0), tk="peak_end", readback_key="peak_end",
         ),
         _SettingsNumber(
             coordinator, entry,
@@ -256,7 +436,7 @@ def make_peak_entities(coordinator, entry):
             # Spec V1.2 p.61 allows 0-9999 W; step 10 gives max 9990 W and small values (e.g. 30 W) for near-zero import.
             min_v=0, max_v=9990, step=10, unit=UnitOfPower.WATT,
             icon="mdi:lightning-bolt",
-            tk="peak_power", default=1000,
+            tk="peak_power", default=1000, readback_key="peak_power",
         ),
     ]
 
@@ -269,56 +449,58 @@ def make_load_entities(coordinator, entry):
             coordinator, entry,
             uid_suffix="load_supported", ref_key="load_supported",
             default_on=False, icon="mdi:help-circle-outline",
-            tk="load_supported",
+            tk="load_supported", refresh_on_enable=True,
         ),
         _SettingsSwitch(
             coordinator, entry,
             uid_suffix="load_switch", ref_key="load_switch",
             default_on=False, icon="mdi:electric-switch",
-            tk="load_switch",
+            tk="load_switch", readback_key="load_switch",
         ),
         _SettingsTime(
             coordinator, entry,
             uid_suffix="load_force_close_start", ref_key="load_force_close_start",
             default=dt_time(22, 0), tk="load_force_close_start",
+            readback_key="load_force_close_start",
         ),
         _SettingsTime(
             coordinator, entry,
             uid_suffix="load_force_close_end", ref_key="load_force_close_end",
             default=dt_time(6, 0), tk="load_force_close_end",
+            readback_key="load_force_close_end",
         ),
         _SettingsSwitch(
             coordinator, entry,
             uid_suffix="load_force_off_grid_only", ref_key="load_force_off_grid_only",
             default_on=False, icon="mdi:transmission-tower-off",
-            tk="load_force_off_grid_only",
+            tk="load_force_off_grid_only", readback_key="load_force_off_grid_only",
         ),
         _SettingsSwitch(
             coordinator, entry,
             uid_suffix="load_always_close_on_grid", ref_key="load_always_close_on_grid",
             default_on=False, icon="mdi:transmission-tower",
-            tk="load_always_close_on_grid",
+            tk="load_always_close_on_grid", readback_key="load_always_close_on_grid",
         ),
         _SettingsNumber(
             coordinator, entry,
             uid_suffix="load_relay_close_soc", ref_key="load_relay_close_soc",
             min_v=0, max_v=100, step=5, unit="%",
             icon="mdi:electric-switch-closed",
-            tk="load_relay_close_soc", default=80,
+            tk="load_relay_close_soc", default=80, readback_key="load_relay_close_soc",
         ),
         _SettingsNumber(
             coordinator, entry,
             uid_suffix="load_relay_open_soc", ref_key="load_relay_open_soc",
             min_v=0, max_v=100, step=5, unit="%",
             icon="mdi:electric-switch",
-            tk="load_relay_open_soc", default=20,
+            tk="load_relay_open_soc", default=20, readback_key="load_relay_open_soc",
         ),
         _SettingsNumber(
             coordinator, entry,
             uid_suffix="load_pv_threshold", ref_key="load_pv_threshold",
             min_v=0, max_v=10000, step=100, unit=UnitOfPower.WATT,
             icon="mdi:solar-power",
-            tk="load_pv_threshold", default=500,
+            tk="load_pv_threshold", default=500, readback_key="load_pv_threshold",
         ),
     ]
 
@@ -414,17 +596,24 @@ class _SettingsButton(CoordinatorEntity, ButtonEntity):
 
     @property
     def device_info(self):
-        di = self.coordinator.device_info
-        return {
-            "identifiers": {(DOMAIN, self.coordinator.device_sn)},
-            "name": di.get("stationName", "Dyness Battery"),
-            "manufacturer": "Dyness",
-            "model": di.get("deviceModelName", "Dyness Battery"),
-            "sw_version": di.get("firmwareVersion"),
-        }
+        return self.coordinator.ha_device_info
 
     def _refs(self) -> dict:
         return getattr(self.coordinator, "_settings_entity_refs", {})
+
+    async def _confirm_with_pending(self, expected_pairs, write_coro) -> None:
+        refs = self._refs()
+        touched = []
+        for ref_key, expected in expected_pairs:
+            if ref_key in refs:
+                refs[ref_key].mark_confirmed(expected)
+                touched.append(refs[ref_key])
+        try:
+            await write_coro
+        except Exception:
+            for entity in touched:
+                entity.mark_dirty()
+            raise
 
 
 # ── Battery buttons ───────────────────────────────────────────────────────────
@@ -473,7 +662,15 @@ class BatteryConfirmButton(_SettingsButton):
             raise HomeAssistantError(
                 "No staged battery settings. Press 'Stage Battery Settings' first."
             )
-        await self.coordinator.async_set_battery_setting(staged)
+        await self._confirm_with_pending(
+            (
+                ("battery_on_grid_dod", float(staged["on_grid_dod"])),
+                ("battery_off_grid_dod", float(staged["off_grid_dod"])),
+                ("battery_charge_limit", float(staged["charge_limit"])),
+                ("battery_off_grid_charge_limit", float(staged["off_grid_charge_limit"])),
+            ),
+            self.coordinator.async_set_battery_setting(staged),
+        )
         self.coordinator._staged_battery = None
         pn_async_dismiss(self.hass, notification_id=_NOTIFICATION_BATTERY)
         pn_async_create(
@@ -540,7 +737,16 @@ class PeakConfirmButton(_SettingsButton):
             raise HomeAssistantError(
                 "No staged peak control settings. Press 'Stage Peak Control' first."
             )
-        await self.coordinator.async_set_peak_control(staged)
+        await self._confirm_with_pending(
+            (
+                ("peak_enabled", bool(staged["enabled"])),
+                ("peak_trigger_soc", float(staged["trigger_soc"])),
+                ("peak_power", float(staged["power"])),
+                ("peak_start", dt_time(*map(int, staged["start_time"].split(":")))),
+                ("peak_end", dt_time(*map(int, staged["end_time"].split(":")))),
+            ),
+            self.coordinator.async_set_peak_control(staged),
+        )
         self.coordinator._staged_peak = None
         pn_async_dismiss(self.hass, notification_id=_NOTIFICATION_PEAK)
         pn_async_create(
@@ -616,7 +822,19 @@ class LoadConfirmButton(_SettingsButton):
             raise HomeAssistantError(
                 "No staged load control settings. Press 'Stage Load Control' first."
             )
-        await self.coordinator.async_set_load_control(staged)
+        await self._confirm_with_pending(
+            (
+                ("load_switch", bool(staged["load_switch"])),
+                ("load_force_off_grid_only", bool(staged["force_close_off_grid_only"])),
+                ("load_always_close_on_grid", bool(staged["always_close_on_grid"])),
+                ("load_relay_close_soc", float(staged["relay_close_soc"])),
+                ("load_relay_open_soc", float(staged["relay_open_soc"])),
+                ("load_pv_threshold", float(staged["pv_power_threshold"])),
+                ("load_force_close_start", dt_time(*map(int, staged["force_close_start"].split(":")))),
+                ("load_force_close_end", dt_time(*map(int, staged["force_close_end"].split(":")))),
+            ),
+            self.coordinator.async_set_load_control(staged),
+        )
         self.coordinator._staged_load = None
         pn_async_dismiss(self.hass, notification_id=_NOTIFICATION_LOAD)
         pn_async_create(
@@ -625,3 +843,20 @@ class LoadConfirmButton(_SettingsButton):
             title="Dyness Load Control — Applied ✓",
             notification_id=_NOTIFICATION_APPLIED,
         )
+
+
+class SyncSettingsButton(_SettingsButton):
+    """Discard uncommitted local edits and pull fresh settings from the inverter."""
+
+    _attr_translation_key = "sync_settings_button"
+    _attr_icon = "mdi:sync"
+
+    def __init__(self, coordinator, entry) -> None:
+        super().__init__(coordinator, entry, "sync_settings_button")
+
+    async def async_press(self) -> None:
+        for attr in ("_tou_entity_refs", "_settings_entity_refs"):
+            for entity in getattr(self.coordinator, attr, {}).values():
+                if hasattr(entity, "clear_local_edits"):
+                    entity.clear_local_edits()
+        await self.coordinator.async_refresh_settings()
