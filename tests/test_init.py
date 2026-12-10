@@ -244,3 +244,24 @@ async def test_settings_readback_disabled_after_three_failures(
         assert len(calls_to(mock_api, "/v2/GetWorkModeSetting")) == count_at_disable
 
     assert "unavailable after 3 failed attempts" in caplog.text
+
+
+async def test_settings_readback_keeps_retrying_after_prior_success(
+    hass: HomeAssistant, init_integration, mock_api
+) -> None:
+    """If settings read-back worked once, 3 transient failures must NOT disable it permanently."""
+    from .conftest import override_endpoint
+
+    coordinator = init_integration.runtime_data
+    assert coordinator._settings_ever_ok is True
+
+    override_endpoint(
+        mock_api, "/v2/GetWorkModeSetting", {"code": "500", "data": None, "info": "Transient"}
+    )
+    for _ in range(3):
+        await coordinator.async_refresh_settings()
+    assert coordinator._settings_unavailable is False
+
+    before = len(calls_to(mock_api, "/v2/GetWorkModeSetting"))
+    await coordinator.async_refresh_settings()
+    assert len(calls_to(mock_api, "/v2/GetWorkModeSetting")) == before + 1

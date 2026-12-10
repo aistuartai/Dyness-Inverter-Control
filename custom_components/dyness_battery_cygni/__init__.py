@@ -177,7 +177,8 @@ class DynessDataCoordinator(DataUpdateCoordinator):
         self.v2_peak_control_setting: dict = {}  # GetPeakControlSetting (v2)
         self.v2_load_control_setting: dict = {}  # GetLoadControlSetting (v2)
         self._v2_unavailable: bool = False       # True after first 404 — skip until reset
-        self._settings_unavailable: bool = False # True after 3 consecutive GetWorkModeSetting failures
+        self._settings_unavailable: bool = False # True after 3 consecutive startup GetWorkModeSetting failures
+        self._settings_ever_ok: bool = False     # Once True, transient outages won't permanently disable read-back
         self._settings_failures: int = 0
         self.settings_fetch_seq: int = 0         # Incremented on each successful settings fetch
         self._settings_lock = asyncio.Lock()
@@ -255,10 +256,11 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                 self.settings_fetch_seq += 1
             if wm_attempted:
                 if wm_ok:
+                    self._settings_ever_ok = True
                     self._settings_failures = 0
                 else:
                     self._settings_failures += 1
-                    if self._settings_failures >= 3:
+                    if not self._settings_ever_ok and self._settings_failures >= 3:
                         self._settings_unavailable = True
                         _LOGGER.info(
                             "Dyness settings read-back unavailable after 3 failed attempts — skipping until restart"

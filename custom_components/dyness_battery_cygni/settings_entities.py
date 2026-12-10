@@ -124,7 +124,7 @@ class _ReadbackMixin:
         if self._pending_expected is not None:
             current_seq = getattr(self.coordinator, "settings_fetch_seq", 0)
             if current_seq <= self._pending_since_seq:
-                # Stale cached read-back from before Confirm — hold regardless of TTL.
+                # No newer settings fetch since Confirm (or since last consumed stale fetch).
                 return
             try:
                 now = asyncio.get_running_loop().time()
@@ -135,6 +135,8 @@ class _ReadbackMixin:
                 self._pending_until = 0.0
                 self._pending_since_seq = 0
             else:
+                # Consumed this stale post-write fetch; wait for a newer fetch before TTL can expire.
+                self._pending_since_seq = current_seq
                 return
         self._apply_inverter_value(inv)
 

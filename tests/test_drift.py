@@ -101,14 +101,15 @@ async def test_confirm_holds_pending_value_when_cloud_readback_lags(
 
 
 async def test_pending_hold_ignores_stale_cached_readback_after_ttl(
-    hass: HomeAssistant, init_integration
+    hass: HomeAssistant, init_integration, mock_api
 ) -> None:
-    """Even after the 120 s TTL passes, an ordinary poll (no fresh settings fetch) must not revert the UI."""
+    """Real flow: post-write stale fetch advances seq; after TTL an ordinary poll must still hold."""
     entry = init_integration
     coordinator = entry.runtime_data
     on_grid = entity_id(hass, entry, "number", "battery_on_grid_dod")
     await _set_num(hass, on_grid, 70)
 
+    # Confirm 70 while GetBatterySetting returns stale 85 (consumes seq S+1)
     with patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_create"), \
          patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_dismiss"):
         await hass.services.async_call(
@@ -122,20 +123,39 @@ async def test_pending_hold_ignores_stale_cached_readback_after_ttl(
 
     assert hass.states.get(on_grid).state == "70.0"
     entity = coordinator._settings_entity_refs["battery_on_grid_dod"]
-    # Simulate 120 s TTL having expired while NO newer settings fetch happened (seq unchanged)
-    entity._pending_since_seq = coordinator.settings_fetch_seq
-    entity._pending_until = 0.0
-    coordinator._v2_cycle = 1  # ordinary poll (next cycle = 2, does not fetch settings)
 
+    # Expire TTL only (do NOT touch _pending_since_seq), then run an ordinary poll
+    entity._pending_until = 0.0
+    coordinator._v2_cycle = 1  # ordinary poll (next cycle = 2, no settings fetch)
     await coordinator.async_refresh()
     await hass.async_block_till_done()
-    # Must STILL hold 70 because no fresh settings fetch has arrived since Confirm
     assert hass.states.get(on_grid).state == "70.0"
 
-    # Once a fresh settings fetch DOES arrive (seq increments) after TTL, it releases the hold
+    # A later fresh settings fetch returning 85 after TTL now releases the hold
     await coordinator.async_refresh_settings()
     await hass.async_block_till_done()
     assert hass.states.get(on_grid).state == "85.0"
+
+    # Now confirm 70 again, and have a fresh fetch return 70 -> releases immediately (before TTL)
+    await _set_num(hass, on_grid, 70)
+    with patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_create"), \
+         patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_dismiss"):
+        await hass.services.async_call(
+            "button", "press", {"entity_id": entity_id(hass, entry, "button", "battery_stage_button")},
+            blocking=True,
+        )
+        await hass.services.async_call(
+            "button", "press", {"entity_id": entity_id(hass, entry, "button", "battery_confirm_button")},
+            blocking=True,
+        )
+    assert entity._pending_expected == 70.0
+    updated_batt = load_fixture("v2_GetBatterySetting")
+    updated_batt["data"]["onGridDischargeDod"] = "70"
+    override_endpoint(mock_api, "/v2/GetBatterySetting", updated_batt)
+    await coordinator.async_refresh_settings()
+    await hass.async_block_till_done()
+    assert entity._pending_expected is None
+    assert hass.states.get(on_grid).state == "70.0"
 
 
 async def test_peak_and_load_readback_gated_by_supported_switches(
