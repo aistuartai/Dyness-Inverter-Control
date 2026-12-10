@@ -149,3 +149,44 @@ async def test_v2_endpoints_polled_every_third_cycle(hass: HomeAssistant, init_i
     for _ in range(3):
         await coordinator.async_refresh()
     assert len(calls_to(mock_api, "/v2/GetRealTimeDataBySN")) == first + 1
+
+
+async def test_total_outage_after_successful_poll_marks_unavailable(
+    hass: HomeAssistant, init_integration, mock_api
+) -> None:
+    """After a good poll, a subsequent poll where every core endpoint fails must raise UpdateFailed."""
+    from .conftest import entity_id, override_endpoint
+
+    coordinator = init_integration.runtime_data
+    soc_eid = entity_id(hass, init_integration, "sensor", "soc")
+    assert coordinator.last_update_success is True
+    assert hass.states.get(soc_eid).state != "unavailable"
+
+    fail = {"code": "500", "data": None, "info": "Network Anomaly"}
+    for path in (
+        "/v1/device/realTime/data",
+        "/v1/device/getLastRunningDataBySn",
+        "/v1/device/getLastPowerDataBySn",
+    ):
+        override_endpoint(mock_api, path, fail)
+
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert coordinator.last_update_success is False
+    assert hass.states.get(soc_eid).state == "unavailable"
+
+
+async def test_partial_core_failure_still_publishes_data(
+    hass: HomeAssistant, init_integration, mock_api
+) -> None:
+    """If realTime/data fails on a poll but getLastRunningDataBySn succeeds, sensors stay available."""
+    from .conftest import entity_id, override_endpoint
+
+    coordinator = init_integration.runtime_data
+    soc_eid = entity_id(hass, init_integration, "sensor", "soc")
+    override_endpoint(mock_api, "/v1/device/realTime/data", {"code": "500", "data": None, "info": "Timeout"})
+
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert coordinator.last_update_success is True
+    assert hass.states.get(soc_eid).state != "unavailable"

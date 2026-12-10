@@ -116,7 +116,7 @@ SENSORS = [
     ("meterType",                "meter_type",                 None,                             None,                             None,                              "mdi:meter-electric",         None, _D),
     ("meterCommunicationStatus", "meter_communication_status", None,                             None,                             None,                              "mdi:lan-connect",            None, _D),
     # ── Diagnose ─────────────────────────────────────────────────────────────
-    ("createTime",             "last_update",            None,                         None,                          None,                              "mdi:clock-outline",          None, _D),
+    ("createTime",             "last_update",            None,                         SensorDeviceClass.TIMESTAMP,   None,                              "mdi:clock-outline",          None, _D),
     ("batteryCapacity",        "battery_capacity",       UnitOfEnergy.KILO_WATT_HOUR,  SensorDeviceClass.ENERGY_STORAGE, SensorStateClass.MEASUREMENT, "mdi:battery",                None, _D),
     ("deviceCommunicationStatus", "communication_status", None,                        None,                          None,                              "mdi:wifi",                   None, _D),
     ("firmwareVersion",        "firmware_version",       None,                         None,                          None,                              "mdi:chip",                   None, _D),

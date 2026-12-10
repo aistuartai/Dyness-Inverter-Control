@@ -458,12 +458,14 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                         _LOGGER.warning("Dyness storage/list nicht erreichbar: %s", e)
 
                 # ── realTime/data BMS (bei jedem Update) ──────────────────
+                rt_ok = False
                 try:
                     body = {"deviceSn": self.device_sn}
                     if self.dongle_sn:
                         body["collectorSn"] = self.dongle_sn
                     rt_result = await self._client.call("/v1/device/realTime/data", body)
                     if _is_success(rt_result):
+                        rt_ok = True
                         raw = rt_result.get("data", []) or []
                         self.realtime_data = realtime_points(raw)
                         _LOGGER.debug("Dyness realTime/data: %d Punkte", len(self.realtime_data))
@@ -534,6 +536,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                     self.module_data = new_module_data
 
                 # ── getLastRunningDataBySn (bei jedem Update) ─────────────
+                run_ok = False
                 try:
                     run_body = {"deviceSn": self.device_sn}
                     if self.dongle_sn:
@@ -542,6 +545,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                         "/v1/device/getLastRunningDataBySn", run_body
                     )
                     if _is_success(run_result):
+                        run_ok = True
                         self.running_data = run_result.get("data", {}) or {}
                         all_null = all(
                             v is None or v == ""
@@ -572,7 +576,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                 # ── Leistungsdaten (core — before optional v2/settings) ──
                 # On Cygni, realTime/data + getLastRunningDataBySn supply every sensor (and
                 # overwrite getLastPowerDataBySn's SOC/power/current); skipping the >16 KB
-                # day-history call saves a large request every poll unless both failed.
+                # day-history call saves a large request every poll unless both failed this poll.
                 model_name = (
                     self.device_info.get("deviceModelName")
                     or self.storage_info.get("deviceModelName")
@@ -580,38 +584,43 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                 )
                 skip_power_call = (
                     _detect_schema(model_name, self.realtime_data) == SCHEMA_CYGNI
-                    and bool(self.realtime_data or self.running_data)
+                    and (rt_ok or run_ok)
                 )
+                power_ok = False
+                last_power_code = ""
+                last_power_info = "Unbekannt"
                 if skip_power_call:
                     data = {}
                 else:
-                    # UpdateFailed nur noch bei Totalausfall.
-                    # Bei Teilerfolg (z.B. realTime/data OK, getLastPowerDataBySn fehlerhaft)
-                    # letzten gültigen Stand behalten statt alle Sensoren unavailable zu machen.
                     body = {"pageNo": 1, "pageSize": 1, "deviceSn": self.device_sn}
                     if self.dongle_sn:
                         body["collectorSn"] = self.dongle_sn
-                    result = await self._client.call(
-                        "/v1/device/getLastPowerDataBySn", body
-                    )
-                    code = str(result.get("code", ""))
-                    _power_data_ok = code in ("0", "200") or result.get("code") == 0
-                    if not _power_data_ok:
-                        _LOGGER.warning(
-                            "Dyness getLastPowerDataBySn fehlgeschlagen – Code %s: %s (deviceSn=%s) "
-                            "— behalte letzten Stand",
-                            code, result.get("info"), self.device_sn,
+                    try:
+                        result = await self._client.call(
+                            "/v1/device/getLastPowerDataBySn", body
                         )
-                        # Totalausfall: auch realTime/data leer → jetzt UpdateFailed
-                        if not self.realtime_data and not self.running_data:
-                            raise UpdateFailed(
-                                f"Dyness API Fehler (Code {code}): {result.get('info', 'Unbekannt')} "
-                                f"– deviceSn={self.device_sn}"
+                        last_power_code = str(result.get("code", ""))
+                        last_power_info = result.get("info", "Unbekannt")
+                        power_ok = last_power_code in ("0", "200") or result.get("code") == 0
+                        if not power_ok:
+                            _LOGGER.warning(
+                                "Dyness getLastPowerDataBySn fehlgeschlagen – Code %s: %s (deviceSn=%s) "
+                                "— behalte letzten Stand",
+                                last_power_code, last_power_info, self.device_sn,
                             )
-                        # Teilerfolg: anderen Daten wurden bereits aktualisiert → weiter
+                            data = {}
+                        else:
+                            data = result.get("data", {})
+                    except Exception as e:
+                        _LOGGER.warning("Dyness getLastPowerDataBySn nicht erreichbar: %s", e)
+                        last_power_info = str(e)
                         data = {}
-                    else:
-                        data = result.get("data", {})
+
+                if not (rt_ok or run_ok or power_ok):
+                    raise UpdateFailed(
+                        f"Dyness API Fehler (Code {last_power_code}): {last_power_info} "
+                        f"– deviceSn={self.device_sn}"
+                    )
 
                 # ── v2 API Daten (alle 3 Zyklen, budget-guarded) ─────────
                 self._v2_cycle = (self._v2_cycle + 1) % 3

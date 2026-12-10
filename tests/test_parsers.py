@@ -392,3 +392,35 @@ def test_parse_settings_readback_custom_week_and_ambiguous_fallback() -> None:
     assert det2 == TIME_FORMAT_AMBIGUOUS
     assert eff2 == TIME_FORMAT_HHMM
     assert rb2["g1_start"] == dt_time(7, 8)
+
+
+def test_last_update_timestamp_normalised_from_both_sources() -> None:
+    from datetime import datetime, timezone
+
+    from custom_components.dyness_battery_cygni.parsers import (
+        ParseInput,
+        build_data,
+        parse_utc_timestamp,
+    )
+
+    assert parse_utc_timestamp("2026-12-10 05:47:01") == datetime(2026, 12, 10, 5, 47, 1, tzinfo=timezone.utc)
+    assert parse_utc_timestamp("2026-12-10T05:47:01Z") == datetime(2026, 12, 10, 5, 47, 1, tzinfo=timezone.utc)
+    assert parse_utc_timestamp("not-a-date") is None
+    assert parse_utc_timestamp(None) is None
+
+    # Source 1: getLastPowerDataBySn.createTime (non-Cygni schemas)
+    data_from_power, _ = build_data(
+        ParseInput(device_info={"deviceModelName": "TOWER-T14"}),
+        {"soc": "80", "createTime": "2026-10-21 12:50:00"},
+    )
+    assert data_from_power["createTime"] == datetime(2026, 10, 21, 12, 50, 0, tzinfo=timezone.utc)
+
+    # Source 2: getLastRunningDataBySn.dateTime (Cygni when getLastPowerDataBySn is skipped)
+    data_from_running, _ = build_data(
+        ParseInput(
+            device_info={"deviceModelName": "Cygni 10.0HS-M8"},
+            running_data={"dateTime": "2026-12-10 05:47:01"},
+        ),
+        {},
+    )
+    assert data_from_running["createTime"] == datetime(2026, 12, 10, 5, 47, 1, tzinfo=timezone.utc)

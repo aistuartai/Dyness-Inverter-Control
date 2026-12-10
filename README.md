@@ -291,7 +291,10 @@ Notes:
 - **TOU power is 0–10,000 W in 100 W steps** (raised from 2,000 W in Dyness Open API V1.2). Stage and the
   `set_tou_schedule` action validate range and 100 W increments before sending.
 - **Polling interval (1–15 min):** Cygni uploads to the cloud roughly every 66 s, so 1–2 min polling gives near-live
-  telemetry without hitting Dyness's 2 req/s rate limit.
+  telemetry without hitting Dyness's 2 req/s rate limit. On Cygni, the redundant day-history `getLastPowerDataBySn`
+  call is skipped when real-time data succeeds, and `Last Update` is now a timezone-aware timestamp sensor
+  (`SensorDeviceClass.TIMESTAMP`) converted to HA's local timezone (note: state format changed from a plain string
+  to an ISO timestamp in 2.9.0).
 - **Live settings read-back (v2.9.0+):** TOU schedules, Battery limits, and (when enabled) Peak/Load Control settings
   sync automatically from the inverter on startup, after Confirm, and every 3rd poll. Local edits in HA are protected
   from background polls until confirmed or discarded with **Sync Settings from Inverter**; every setting also exposes

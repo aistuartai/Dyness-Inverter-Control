@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import time as dt_time
+from datetime import datetime, time as dt_time, timezone
 
 from .const import (
     SCHEMA_CYGNI,
@@ -284,6 +284,19 @@ def parse_settings_readback(
                 rb["load_force_close_end"] = t
 
     return rb, detected, effective
+
+
+def parse_utc_timestamp(raw: str | datetime | None) -> datetime | None:
+    """Parse a Dyness UTC timestamp (e.g. '2026-10-21 20:14:31') to an aware UTC datetime."""
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, datetime):
+        return raw if raw.tzinfo is not None else raw.replace(tzinfo=timezone.utc)
+    try:
+        dt = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
 def realtime_points(raw: list) -> dict:
@@ -1158,6 +1171,13 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
         data["settings_readback"] = rb
         data["settings_time_format"] = effective_fmt
         data["settings_time_format_detected"] = detected_fmt
+
+    if data.get("createTime") is not None:
+        parsed_ts = parse_utc_timestamp(data["createTime"])
+        if parsed_ts is not None:
+            data["createTime"] = parsed_ts
+        else:
+            data.pop("createTime", None)
 
     return data, alarm_texts
 

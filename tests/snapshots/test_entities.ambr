@@ -16,7 +16,7 @@
     'bmsCommunicationStatus': 'Normal',
     'busVoltage': 447.0,
     'chargeCurrentLimit': 64.0,
-    'createTime': '2026-10-21 20:14:31',
+    'createTime': datetime.datetime(2026, 10, 21, 20, 14, 31, tzinfo=datetime.timezone.utc),
     'deviceCommunicationStatus': 'Online',
     'dischargeCurrentLimit': 64.0,
     'firmwareVersion': '21.21.229-21.511',
@@ -1342,7 +1342,7 @@
       None,
     ),
     'sensor.test_station_last_update': tuple(
-      '2026-10-21 20:14:31',
+      '2026-10-21T20:14:31+00:00',
       None,
     ),
     'sensor.test_station_load_power': tuple(
