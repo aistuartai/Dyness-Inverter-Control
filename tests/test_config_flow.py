@@ -110,3 +110,15 @@ async def test_options_flow_changes_scan_interval(hass: HomeAssistant, mock_conf
         )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert mock_config_entry.options == {CONF_SCAN_INTERVAL_MINUTES: "15"}
+
+
+def test_api_secret_uses_password_selector() -> None:
+    from homeassistant.helpers.selector import TextSelector, TextSelectorType
+
+    from custom_components.dyness_battery_cygni.config_flow import STEP_USER_DATA_SCHEMA
+
+    secret_validator = next(
+        v for k, v in STEP_USER_DATA_SCHEMA.schema.items() if getattr(k, "schema", k) == "api_secret"
+    )
+    assert isinstance(secret_validator, TextSelector)
+    assert secret_validator.config["type"] == TextSelectorType.PASSWORD

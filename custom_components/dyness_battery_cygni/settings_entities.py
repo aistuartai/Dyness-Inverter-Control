@@ -3,8 +3,8 @@
 All entities register on coordinator._settings_entity_refs so stage buttons
 can read values at press time without tight coupling.
 
-Boolean on/off fields sent to the API use 1=On 0=Off (actual behaviour,
-opposite of what the PDF documents).
+Boolean on/off encoding is handled in payloads.py (1=On for TOU; 0=On for Peak
+and Load Control per V1.2 spec and hardware verification).
 """
 from __future__ import annotations
 
@@ -253,8 +253,8 @@ def make_peak_entities(coordinator, entry):
         _SettingsNumber(
             coordinator, entry,
             uid_suffix="peak_power", ref_key="peak_power",
-            # Spec p35 allows 0-65535 W; small values (e.g. 30 W) matter for near-zero import.
-            min_v=0, max_v=10000, step=10, unit=UnitOfPower.WATT,
+            # Spec V1.2 p.61 allows 0-9999 W; step 10 gives max 9990 W and small values (e.g. 30 W) for near-zero import.
+            min_v=0, max_v=9990, step=10, unit=UnitOfPower.WATT,
             icon="mdi:lightning-bolt",
             tk="peak_power", default=1000,
         ),

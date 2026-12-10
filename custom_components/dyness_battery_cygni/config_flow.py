@@ -6,6 +6,7 @@ from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
 from .api import DynessApiClient
 from .const import DOMAIN, CONF_SCAN_INTERVAL_MINUTES, _BMS_SUFFIXES, _is_success
@@ -42,9 +43,11 @@ def _select_bms_devices(device_list: list) -> list:
 
 SCAN_INTERVAL_OPTIONS = ["2", "3", "5", "10", "15"]
 
+_SECRET_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+
 STEP_USER_DATA_SCHEMA = vol.Schema({
     vol.Required("api_id"): str,
-    vol.Required("api_secret"): str,
+    vol.Required("api_secret"): _SECRET_SELECTOR,
     vol.Required("region", default="europe"): vol.In(["europe", "apac"]),
     vol.Required(CONF_SCAN_INTERVAL_MINUTES, default="5"): vol.In(SCAN_INTERVAL_OPTIONS),
 })
@@ -179,7 +182,7 @@ class DynessConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         schema = vol.Schema({
             vol.Required("api_id",     default=self._api_id     or ""): str,
-            vol.Required("api_secret", default=self._api_secret or ""): str,
+            vol.Required("api_secret", default=self._api_secret or ""): _SECRET_SELECTOR,
             vol.Required("region",     default="europe"): vol.In(["europe", "apac"]),
             vol.Required("device_sn"): str,
             vol.Optional("dongle_sn", default=""): str,

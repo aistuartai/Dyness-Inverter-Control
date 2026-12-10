@@ -46,7 +46,7 @@ async def test_tou_payload_golden(hass: HomeAssistant, init_integration, mock_ap
             "state": "1",                    # spec p30 says 0=On; hardware is 1=On (fixed 2.5.6)
             "startTime": "12:00",            # HH:mm
             "endTime": "15:00",
-            "power": "2000",                 # API maximum (spec p30), enforced by Dyness since ~2026-10
+            "power": "2000",                 # 0-10000 W in 100 W steps (V1.2 spec p.49)
             "mode": "0",                     # 0=Charge, 1=Discharge (spec and hardware agree)
             "week": "0,1,2,3,4,5,6",         # Monday=0 (spec never says; confirmed 2.5.4)
             "dodState": "1",                 # same inversion as "state"
@@ -72,9 +72,10 @@ async def test_tou_spec_p31_example(hass: HomeAssistant, init_integration, mock_
     ({"mode": "Discharge"}, "mode", "1"),
     ({"dod_enabled": False}, "dodState", "0"),
     ({"soc_max_enabled": False}, "socMaxChargeState", "0"),
-    ({"power": 2000}, "power", "2000"),      # spec p30 limit; 2100 W rejected by Dyness 2026-10-25
-    ({"enabled": False, "power": 8000}, "power", "2000"),   # disabled groups are clamped, not rejected
-    ({"power": 0}, "power", "0"),
+    ({"power": 10000}, "power", "10000"),     # V1.2 spec p.49 limit; 10000 W ok, 10100 W rejected 2026-12-10
+    ({"enabled": False, "power": 12000}, "power", "10000"),  # disabled groups are clamped, not rejected
+    ({"enabled": False, "power": 2050}, "power", "2000"),    # disabled groups are rounded down to a multiple of 100
+    ({"enabled": False, "power": 0}, "power", "0"),
 ])
 async def test_tou_field_encoding(hass: HomeAssistant, init_integration, mock_api, overrides, field, value) -> None:
     await _coordinator(hass, init_integration).async_set_tou_schedule([_group(**overrides)])
@@ -84,13 +85,20 @@ async def test_tou_field_encoding(hass: HomeAssistant, init_integration, mock_ap
 @pytest.mark.parametrize(("groups", "message"), [
     ([], "non-empty"),
     ([_group(group=5)], "group must be 1-4"),
-    ([_group(power=2001)], "power must be 0-2000 W"),
-    ([_group(power=9000)], "Dyness API limits TOU power to 2000 W"),
-    ([_group(power=-1)], "power must be 0-2000 W"),
+    ([_group(group="bad")], "group must be an integer"),
+    ([_group(power=10100)], "power must be 0-10000 W"),
+    ([_group(power=10001)], "Dyness API limits TOU power to 10000 W"),
+    ([_group(power=-1)], "power must be 0-10000 W"),
+    ([_group(power=0)], "power must be > 0 W when group is enabled"),
+    ([_group(power=2050)], "power must be a multiple of 100 W"),
+    ([_group(power="fast")], "power must be an integer"),
     ([_group(start_time="22:00:00")], "start_time must be HH:mm"),
+    ([_group(start_time="12:00", end_time="12:00")], "start and end time cannot be the same"),
     ([_group(dod=96)], "dod must be 0-95%"),
+    ([_group(dod="low")], "dod must be an integer"),
     ([_group(soc_max=9)], "soc_max must be 10-100%"),
     ([_group(soc_max=101)], "soc_max must be 10-100%"),
+    ([_group(soc_max="full")], "soc_max must be an integer"),
 ])
 async def test_tou_validation_rejects_before_sending(
     hass: HomeAssistant, init_integration, mock_api, groups, message
@@ -127,6 +135,8 @@ async def test_work_mode_select_sends_mode(hass: HomeAssistant, init_integration
     eid = entity_id(hass, init_integration, "select", "work_mode_select")
     await _call(hass, "select", "select_option", eid, option="Self-use")
     assert calls_to(mock_api, TOU_PATH)[-1] == {"deviceSn": DEVICE_SN, "workMode": "0", "workGroups": []}
+    # Optimistic state must clear once the write + refresh finishes, not stick forever.
+    assert hass.states.get(eid).state == "TOU (Time of Use)"
 
 
 async def test_work_mode_select_reverts_on_failure(hass: HomeAssistant, init_integration, mock_api) -> None:
@@ -264,26 +274,31 @@ async def test_tou_stage_rejects_enabled_group_with_zero_power(hass: HomeAssista
 
 
 async def test_tou_stage_rejects_restored_power_above_api_limit(hass: HomeAssistant, mock_config_entry, mock_api) -> None:
-    """Values saved before 2.8.2 (e.g. 9000 W) are caught while staging, with a clear message."""
+    """Restored values above the 10 kW API limit are caught while staging, with a clear message."""
     from homeassistant.core import State
     from pytest_homeassistant_custom_component.common import mock_restore_cache
 
     mock_restore_cache(hass, [
         State("switch.test_station_tou_group_1_enabled", "on"),
-        State("number.test_station_tou_group_1_power", "9000.0"),
-        State("number.test_station_tou_group_4_power", "8000.0"),       # disabled: clamped, fine
+        State("number.test_station_tou_group_1_power", "12000.0"),
+        State("number.test_station_tou_group_4_power", "12000.0"),      # disabled: clamped, fine
     ])
     mock_config_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
     await hass.async_block_till_done()
-    with pytest.raises(HomeAssistantError, match="TOU group 1: power must be 0-2000 W, got 9000 W"):
+    with pytest.raises(HomeAssistantError, match="TOU group 1: power must be 0-10000 W, got 12000 W"):
         await _press(hass, mock_config_entry, "tou_stage_button")
     assert not calls_to(mock_api, TOU_PATH)
 
 
 async def test_tou_power_slider_max_is_api_limit(hass: HomeAssistant, init_integration) -> None:
     state = hass.states.get(entity_id(hass, init_integration, "number", "tou_g1_power"))
-    assert state.attributes["max"] == 2000
+    assert state.attributes["max"] == 10000
+
+
+async def test_peak_power_slider_max_is_v12_limit(hass: HomeAssistant, init_integration) -> None:
+    state = hass.states.get(entity_id(hass, init_integration, "number", "peak_power"))
+    assert state.attributes["max"] == 9990
 
 
 async def test_request_parameter_exception_gets_a_hint(hass: HomeAssistant, init_integration, mock_api) -> None:

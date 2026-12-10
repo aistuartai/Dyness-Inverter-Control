@@ -179,7 +179,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
         if not _is_success(result):
             info = result.get("info", result)
             hint = (
-                " — Dyness rejected one of the values (e.g. TOU power above 2000 W)."
+                " — Dyness rejected one of the values (e.g. TOU power above 10000 W or not a multiple of 100)."
                 if info == "Request parameter exception" else ""
             )
             raise HomeAssistantError(f"Dyness {label} failed: {info}{hint}")

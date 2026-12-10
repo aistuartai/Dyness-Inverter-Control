@@ -391,16 +391,6 @@ class TouStageButton(CoordinatorEntity, ButtonEntity):
             soc_en     = refs[f"g{g}_soc_max_enabled"].is_on
             soc_max    = int(refs[f"g{g}_soc_max"].native_value)
 
-            if enabled:
-                if power == 0:
-                    raise HomeAssistantError(
-                        f"TOU Group {g}: power must be > 0 W when group is enabled"
-                    )
-                if start == end:
-                    raise HomeAssistantError(
-                        f"TOU Group {g}: start and end time cannot be the same"
-                    )
-
             groups.append({
                 "group":           g,
                 "enabled":         enabled,

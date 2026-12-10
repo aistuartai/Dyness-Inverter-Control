@@ -116,3 +116,5 @@ class DynessWorkModeSelect(CoordinatorEntity, SelectEntity):
             self.async_write_ha_state()
             _LOGGER.error("DynessWorkModeSelect: unexpected error: %s", err, exc_info=True)
             raise HomeAssistantError(f"Failed to set work mode: {err}") from err
+        self._optimistic_option = None
+        self.async_write_ha_state()

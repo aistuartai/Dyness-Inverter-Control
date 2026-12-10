@@ -96,7 +96,7 @@ Four charge/discharge groups, each with:
 | Start / End time | Time of day (windows may cross midnight) |
 | Mode | Charge / Discharge |
 | Days | Every day, weekdays, weekends, or a single day |
-| Power | 0 – 2,000 W (100 W steps) — the Dyness API limit |
+| Power | 0 – 10,000 W (100 W steps) |
 | Discharge depth limit | On / Off + 0–95 % |
 | Max charge SOC limit | On / Off + 10–100 % |
 
@@ -122,7 +122,7 @@ Peak shaving: within a time window the battery covers the load so grid import st
 | Enabled | On / Off |
 | Trigger SOC | 0–100 % |
 | Time window | Start + End |
-| Power limit | 0–10,000 W (10 W steps) |
+| Power limit | 0–9,990 W (10 W steps) |
 
 ### Load control *(enable "Load Control Supported" first)*
 
@@ -288,9 +288,8 @@ Notes:
 
 ## Good to know
 
-- **TOU power is limited to 2,000 W through the API.** Dyness rejects higher values ("Request parameter
-  exception") even though the inverter can charge faster; the Dyness app still accepts higher rates. Set fast-charge
-  groups in the app, or keep HA-managed groups at 2,000 W or below. Stage catches values that are too high.
+- **TOU power is 0–10,000 W in 100 W steps** (raised from 2,000 W in Dyness Open API V1.2). Stage and the
+  `set_tou_schedule` action validate range and 100 W increments before sending.
 - **No read-back for schedules.** The Dyness API cannot read the TOU, peak or load settings back, so HA shows
   what it last sent (restored across restarts). Changes made in the Dyness app are not seen by HA, and confirming
   from HA overwrites them.

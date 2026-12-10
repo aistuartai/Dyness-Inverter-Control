@@ -16,11 +16,9 @@ from homeassistant.exceptions import HomeAssistantError
 
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")   # spec p30: HH:mm, nothing else
 
-# The API rejects TOU group power above 2000 W ("Request parameter exception"), as documented in
-# spec p30. Larger values were accepted before (10 kW verified in 2.6.1); Dyness enforces the limit
-# server-side since about 2026-10 — confirmed on a Cygni 2026-10-25 (2000 W ok, 2100 W rejected).
-# The Dyness app still allows higher rates.
-TOU_MAX_POWER = 2000
+# Dyness Open API V1.2 (p.49) allows TOU group power 0-10000 W in multiples of 100.
+# Confirmed live on a Cygni 10.0HS-M8 2026-12-10: 10000 W accepted, 10100 W rejected.
+TOU_MAX_POWER = 10000
 
 WORK_MODES = {"0", "2", "3"}   # Self-use, Backup, TOU. Off-grid (1) must be set on the inverter.
 
@@ -44,6 +42,13 @@ def work_mode(device_sn: str | None, mode: str) -> dict:
     return {"deviceSn": device_sn, "workMode": mode, "workGroups": []}
 
 
+def _parse_int(value, field: str) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError) as err:
+        raise HomeAssistantError(f"{field} must be an integer, got {value!r}") from err
+
+
 def tou_schedule(device_sn: str | None, groups: list) -> dict:
     """Full TOU schedule. Always switches the inverter to TOU mode (workMode=3)."""
     if not isinstance(groups, list) or not groups:
@@ -51,25 +56,39 @@ def tou_schedule(device_sn: str | None, groups: list) -> dict:
 
     api_groups = []
     for g in groups:
-        group_num = int(g["group"])
+        group_num = _parse_int(g.get("group"), "group")
         if group_num not in (1, 2, 3, 4):
             raise HomeAssistantError(f"group must be 1-4, got {group_num}")
-        power = int(g.get("power", 0))
-        enabled = g.get("enabled", True)
+        power = _parse_int(g.get("power", 0), f"TOU Group {group_num} power")
+        enabled = bool(g.get("enabled", True))
         if power < 0 or (enabled and power > TOU_MAX_POWER):
             raise HomeAssistantError(
                 f"TOU group {group_num}: power must be 0-{TOU_MAX_POWER} W, got {power} W. "
-                "The Dyness API limits TOU power to 2000 W; set higher rates in the Dyness app."
+                f"The Dyness API limits TOU power to {TOU_MAX_POWER} W."
             )
-        if not enabled:
-            power = min(power, TOU_MAX_POWER)   # irrelevant while disabled, but the API still checks it
-        dod = int(g.get("dod", 20))
+        if enabled:
+            if power == 0:
+                raise HomeAssistantError(
+                    f"TOU Group {group_num}: power must be > 0 W when group is enabled"
+                )
+            if power % 100 != 0:
+                raise HomeAssistantError(
+                    f"TOU Group {group_num}: power must be a multiple of 100 W, got {power} W"
+                )
+        else:
+            # Irrelevant while disabled, but the API still validates range/step.
+            power = (min(power, TOU_MAX_POWER) // 100) * 100
+        dod = _parse_int(g.get("dod", 20), f"TOU Group {group_num} dod")
         if not 0 <= dod <= 95:
             raise HomeAssistantError(f"dod must be 0-95%, got {dod}")
         for key in ("start_time", "end_time"):
-            if not _HHMM.match(str(g[key])):
-                raise HomeAssistantError(f"{key} must be HH:mm, got {g[key]!r}")
-        soc_max = int(g.get("soc_max", 100))
+            if not _HHMM.match(str(g.get(key, ""))):
+                raise HomeAssistantError(f"{key} must be HH:mm, got {g.get(key)!r}")
+        if enabled and str(g["start_time"]) == str(g["end_time"]):
+            raise HomeAssistantError(
+                f"TOU Group {group_num}: start and end time cannot be the same"
+            )
+        soc_max = _parse_int(g.get("soc_max", 100), f"TOU Group {group_num} soc_max")
         if not 10 <= soc_max <= 100:
             raise HomeAssistantError(f"soc_max must be 10-100%, got {soc_max}")
         api_groups.append({
