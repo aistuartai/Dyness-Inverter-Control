@@ -396,30 +396,35 @@ def test_parse_settings_readback_custom_week_and_ambiguous_fallback() -> None:
 
 def test_last_update_timestamp_normalised_from_both_sources() -> None:
     from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
 
     from custom_components.dyness_battery_cygni.parsers import (
         ParseInput,
         build_data,
+        parse_timestamp,
         parse_utc_timestamp,
     )
 
+    melbourne = ZoneInfo("Australia/Melbourne")  # AEDT (+11) in Oct/Dec
     assert parse_utc_timestamp("2026-12-10 05:47:01") == datetime(2026, 12, 10, 5, 47, 1, tzinfo=timezone.utc)
     assert parse_utc_timestamp("2026-12-10T05:47:01Z") == datetime(2026, 12, 10, 5, 47, 1, tzinfo=timezone.utc)
+    assert parse_timestamp("2026-12-10 16:47:01", melbourne) == datetime(2026, 12, 10, 5, 47, 1, tzinfo=timezone.utc)
     assert parse_utc_timestamp("not-a-date") is None
     assert parse_utc_timestamp(None) is None
 
-    # Source 1: getLastPowerDataBySn.createTime (non-Cygni schemas)
+    # Source 1: getLastPowerDataBySn.createTime is LOCAL time (non-Cygni schemas)
     data_from_power, _ = build_data(
-        ParseInput(device_info={"deviceModelName": "TOWER-T14"}),
+        ParseInput(device_info={"deviceModelName": "TOWER-T14"}, default_tz=melbourne),
         {"soc": "80", "createTime": "2026-10-21 12:50:00"},
     )
-    assert data_from_power["createTime"] == datetime(2026, 10, 21, 12, 50, 0, tzinfo=timezone.utc)
+    assert data_from_power["createTime"] == datetime(2026, 10, 21, 1, 50, 0, tzinfo=timezone.utc)
 
-    # Source 2: getLastRunningDataBySn.dateTime (Cygni when getLastPowerDataBySn is skipped)
+    # Source 2: getLastRunningDataBySn.dateTime is UTC (Cygni when getLastPowerDataBySn is skipped)
     data_from_running, _ = build_data(
         ParseInput(
             device_info={"deviceModelName": "Cygni 10.0HS-M8"},
             running_data={"dateTime": "2026-12-10 05:47:01"},
+            default_tz=melbourne,
         ),
         {},
     )

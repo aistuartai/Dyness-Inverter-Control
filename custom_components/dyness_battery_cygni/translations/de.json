@@ -367,6 +367,11 @@
       "data_update_time": {
         "name": "Datumsstempel"
       }
+    },
+    "button": {
+      "sync_settings_button": {
+        "name": "Einstellungen vom Wechselrichter synchronisieren"
+      }
     }
   },
   "config": {

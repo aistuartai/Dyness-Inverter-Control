@@ -367,6 +367,11 @@
       "pack_voltage": {
         "name": "Pack Voltage"
       }
+    },
+    "button": {
+      "sync_settings_button": {
+        "name": "Sync Settings from Inverter"
+      }
     }
   },
   "config": {

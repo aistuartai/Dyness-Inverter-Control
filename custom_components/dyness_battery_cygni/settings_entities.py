@@ -64,15 +64,18 @@ class _ReadbackMixin:
         self._dirty: bool = False
         self._pending_expected = None
         self._pending_until: float = 0.0
+        self._pending_since_seq: int = 0
 
     def mark_dirty(self) -> None:
         self._dirty = True
         self._pending_expected = None
         self._pending_until = 0.0
+        self._pending_since_seq = 0
 
     def mark_confirmed(self, expected_value) -> None:
         self._dirty = False
         self._pending_expected = expected_value
+        self._pending_since_seq = getattr(self.coordinator, "settings_fetch_seq", 0)
         try:
             self._pending_until = asyncio.get_running_loop().time() + _PENDING_CONFIRM_TTL
         except RuntimeError:
@@ -82,6 +85,7 @@ class _ReadbackMixin:
         self._dirty = False
         self._pending_expected = None
         self._pending_until = 0.0
+        self._pending_since_seq = 0
 
     def _raw_inverter_value(self):
         data = self.coordinator.data or {}
@@ -118,6 +122,10 @@ class _ReadbackMixin:
         if inv is None or self._dirty:
             return
         if self._pending_expected is not None:
+            current_seq = getattr(self.coordinator, "settings_fetch_seq", 0)
+            if current_seq <= self._pending_since_seq:
+                # Stale cached read-back from before Confirm — hold regardless of TTL.
+                return
             try:
                 now = asyncio.get_running_loop().time()
             except RuntimeError:
@@ -125,6 +133,7 @@ class _ReadbackMixin:
             if self._values_match(inv, self._pending_expected) or now >= self._pending_until:
                 self._pending_expected = None
                 self._pending_until = 0.0
+                self._pending_since_seq = 0
             else:
                 return
         self._apply_inverter_value(inv)

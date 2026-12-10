@@ -397,6 +397,28 @@ async def test_load_stage_then_confirm(hass: HomeAssistant, init_integration, mo
     assert sent["relayOpenSoc"] == "30"
 
 
+async def test_tou_confirm_failure_keeps_entities_dirty(
+    hass: HomeAssistant, init_integration, mock_api
+) -> None:
+    """If Confirm write fails, TOU entities stay dirty so background polls don't clobber staged edits."""
+    entry = init_integration
+    pwr_eid = entity_id(hass, entry, "number", "tou_g1_power")
+    await _call(hass, "number", "set_value", pwr_eid, value=4000)
+
+    with patch("custom_components.dyness_battery_cygni.tou_entities.pn_async_create"):
+        await _press(hass, entry, "tou_stage_button")
+
+    override_endpoint(mock_api, TOU_PATH, {"code": "500", "data": None, "info": "Network Anomaly"})
+    with pytest.raises(HomeAssistantError, match="Network Anomaly"):
+        await _press(hass, entry, "tou_confirm_button")
+
+    assert hass.states.get(pwr_eid).attributes["pending_edit"] is True
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    # Must still keep 4000 W instead of snapping back to inverter's 10000 W
+    assert hass.states.get(pwr_eid).state == "4000.0"
+
+
 # ── Service ──────────────────────────────────────────────────────────────────
 
 async def test_set_tou_schedule_service(hass: HomeAssistant, init_integration, mock_api) -> None:

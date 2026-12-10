@@ -190,3 +190,57 @@ async def test_partial_core_failure_still_publishes_data(
     await hass.async_block_till_done()
     assert coordinator.last_update_success is True
     assert hass.states.get(soc_eid).state != "unavailable"
+
+
+async def test_slow_optional_calls_skipped_by_poll_budget_core_still_publishes(
+    hass: HomeAssistant, init_integration, mock_api
+) -> None:
+    """When poll budget is low, optional calls (storage/modules/v2/settings) are skipped and core still publishes."""
+    coordinator = init_integration.runtime_data
+    coordinator._module_sns = ["MOD001", "MOD002"]
+    coordinator._storage_list_cycle = 2  # next refresh hits 0 (optional storage refresh)
+    coordinator._v2_cycle = 2            # next refresh hits 0 (optional v2 + settings)
+
+    before_detail = len(calls_to(mock_api, "/v1/device/household/storage/detail"))
+    before_v2 = len(calls_to(mock_api, "/v2/GetRealTimeDataBySN"))
+    before_wm = len(calls_to(mock_api, "/v2/GetWorkModeSetting"))
+
+    with patch.object(coordinator, "_has_budget", return_value=False):
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+
+    assert coordinator.last_update_success is True
+    assert len(calls_to(mock_api, "/v1/device/household/storage/detail")) == before_detail
+    assert len(calls_to(mock_api, "/v2/GetRealTimeDataBySN")) == before_v2
+    assert len(calls_to(mock_api, "/v2/GetWorkModeSetting")) == before_wm
+
+
+async def test_settings_readback_disabled_after_three_failures(
+    hass: HomeAssistant, mock_config_entry, mock_api, caplog
+) -> None:
+    """3 consecutive non-404 GetWorkModeSetting failures disable settings read-back until restart."""
+    import logging
+
+    from .conftest import override_endpoint
+
+    override_endpoint(
+        mock_api, "/v2/GetWorkModeSetting", {"code": "500", "data": None, "info": "Internal Error"}
+    )
+    mock_config_entry.add_to_hass(hass)
+    with caplog.at_level(logging.INFO, logger="custom_components.dyness_battery_cygni"):
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+        coordinator = mock_config_entry.runtime_data
+        # Startup was failure #1; two more polls hit #2 and #3
+        await coordinator.async_refresh()
+        await coordinator.async_refresh()
+        assert coordinator._settings_unavailable is True
+        count_at_disable = len(calls_to(mock_api, "/v2/GetWorkModeSetting"))
+        assert count_at_disable == 3
+
+        # Subsequent polls must not retry GetWorkModeSetting
+        await coordinator.async_refresh()
+        await coordinator.async_refresh()
+        assert len(calls_to(mock_api, "/v2/GetWorkModeSetting")) == count_at_disable
+
+    assert "unavailable after 3 failed attempts" in caplog.text

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, time as dt_time, timezone
+from datetime import datetime, time as dt_time, timezone, tzinfo
 
 from .const import (
     SCHEMA_CYGNI,
@@ -43,6 +43,7 @@ class ParseInput:
     v2_peak_control_setting: dict = field(default_factory=dict)
     v2_load_control_setting: dict = field(default_factory=dict)
     last_time_format: str | None = None
+    default_tz: tzinfo = timezone.utc
     module_sns: list[str] = field(default_factory=list)
     module_data: dict[str, dict] = field(default_factory=dict)
 
@@ -286,17 +287,29 @@ def parse_settings_readback(
     return rb, detected, effective
 
 
-def parse_utc_timestamp(raw: str | datetime | None) -> datetime | None:
-    """Parse a Dyness UTC timestamp (e.g. '2026-10-21 20:14:31') to an aware UTC datetime."""
+def parse_timestamp(raw: str | datetime | None, default_tz: tzinfo = timezone.utc) -> datetime | None:
+    """Parse a Dyness timestamp string into a timezone-aware UTC datetime.
+
+    Naive timestamps are interpreted in ``default_tz`` (HA's local timezone for
+    ``getLastPowerDataBySn.createTime``; UTC for ``getLastRunningDataBySn.dateTime``).
+    """
     if raw is None or raw == "":
         return None
     if isinstance(raw, datetime):
-        return raw if raw.tzinfo is not None else raw.replace(tzinfo=timezone.utc)
+        dt = raw if raw.tzinfo is not None else raw.replace(tzinfo=default_tz)
+        return dt.astimezone(timezone.utc)
     try:
         dt = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
     except ValueError:
         return None
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=default_tz)
+    return dt.astimezone(timezone.utc)
+
+
+def parse_utc_timestamp(raw: str | datetime | None) -> datetime | None:
+    """Parse a Dyness UTC timestamp (e.g. '2026-10-21 20:14:31') to an aware UTC datetime."""
+    return parse_timestamp(raw, timezone.utc)
 
 
 def realtime_points(raw: list) -> dict:
@@ -781,6 +794,15 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
             )
         data = valid[-1] if valid else (data[-1] if data else {})
 
+    # getLastPowerDataBySn.createTime is in local time (live-verified 2026-12-10: 24 h list
+    # starts at local now - 24 h). Normalise it here before running_data.dateTime (UTC) runs.
+    if data.get("createTime") is not None:
+        parsed_power_ts = parse_timestamp(data["createTime"], src.default_tz)
+        if parsed_power_ts is not None:
+            data["createTime"] = parsed_power_ts
+        else:
+            data.pop("createTime", None)
+
     # ── Statische Felder ──────────────────────────────────────
     # deviceCommunicationStatus: aus storage/list (bei jedem Update aktuell)
     # statt device_info (einmalig beim Start — veraltet nach Neuverbindung).
@@ -908,8 +930,11 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
                 data[key] = v
 
         # Grid / Status
+        # getLastRunningDataBySn.dateTime is UTC (live-verified 2026-12-10).
         if data.get("createTime") is None and rd.get("dateTime"):
-            data["createTime"] = rd["dateTime"]
+            parsed_run_ts = parse_utc_timestamp(rd["dateTime"])
+            if parsed_run_ts is not None:
+                data["createTime"] = parsed_run_ts
         data["gridStatus"]         = _GRID_STATUS.get(str(rd.get("gridStatus", "")), rd.get("gridStatus"))
         data["runModel"]           = _RUN_MODE.get(str(rd.get("runModel", "")), rd.get("runModel"))
         data["inverterWorkStatus"] = _INV_STATUS.get(str(rd.get("workStatus", "")), rd.get("workStatus"))
@@ -1172,7 +1197,7 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
         data["settings_time_format"] = effective_fmt
         data["settings_time_format_detected"] = detected_fmt
 
-    if data.get("createTime") is not None:
+    if data.get("createTime") is not None and not isinstance(data["createTime"], datetime):
         parsed_ts = parse_utc_timestamp(data["createTime"])
         if parsed_ts is not None:
             data["createTime"] = parsed_ts

@@ -367,6 +367,11 @@
       "data_update_time": {
         "name": "Data Timestamp"
       }
+    },
+    "button": {
+      "sync_settings_button": {
+        "name": "Synchroniser les paramètres depuis l'onduleur"
+      }
     }
   },
   "config": {
