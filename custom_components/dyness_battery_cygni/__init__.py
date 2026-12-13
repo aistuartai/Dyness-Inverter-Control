@@ -190,10 +190,19 @@ class DynessDataCoordinator(DataUpdateCoordinator):
         self._last_alarm_texts: list = []        # track alarm state to avoid repeated notifications
 
         self._bound: bool = False
-        self._bound_sns: set = set()  # Bereits gebundene Sub-Modul SNs
+        self._bound_sns: set[str] = set()   # sub-module SNs already bound
         self._module_sns: list[str] = []
-        self._storage_list_cycle: int = 0  # Zähler für storage/list Throttling
-        self._v2_cycle: int = 0            # Zähler für v2-API Throttling
+        self._storage_list_cycle: int = 0  # detail/storage-list refresh every 3rd poll
+        self._v2_cycle: int = 0            # v2 realtime/status/settings every 3rd poll
+
+        # Config entities register here (ref_key → entity) so stage buttons can read them.
+        self._tou_entity_refs: dict = {}
+        self._settings_entity_refs: dict = {}
+        # Snapshots taken by the Stage buttons, sent by the matching Confirm button.
+        self._staged_tou: list[dict] | None = None
+        self._staged_battery: dict | None = None
+        self._staged_peak: dict | None = None
+        self._staged_load: dict | None = None
 
     @property
     def ha_device_info(self) -> dict:
@@ -208,7 +217,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
         }
 
     def _is_feature_supported(self, ref_key: str) -> bool:
-        ref = getattr(self, "_settings_entity_refs", {}).get(ref_key)
+        ref = self._settings_entity_refs.get(ref_key)
         return bool(ref and ref.is_on)
 
     def _has_budget(self, deadline: float | None) -> bool:
@@ -386,373 +395,301 @@ class DynessDataCoordinator(DataUpdateCoordinator):
         )
 
     def _update_scan_interval(self):
-        """Passt das Scan-Intervall dynamisch an die Modulanzahl an."""
+        """Adapt the scan interval to the number of sub-modules (each costs extra calls)."""
         n = len(self._module_sns)
         new_interval = _scan_interval_for_modules(n, self._user_scan_interval)
         if self.update_interval != new_interval:
             self.update_interval = new_interval
             _LOGGER.info(
-                "Dyness: %d Modul(e) erkannt → Scan-Intervall auf %d Min gesetzt",
+                "Dyness: %d module(s) detected, scan interval set to %d min",
                 n, int(new_interval.total_seconds() / 60)
             )
+
+    # ── Poll ──────────────────────────────────────────────────────────────────
+
+    def _device_body(self, **extra) -> dict:
+        """Request body for the main device, with the dongle SN when configured."""
+        body = {**extra, "deviceSn": self.device_sn}
+        if self.dongle_sn:
+            body["collectorSn"] = self.dongle_sn
+        return body
 
     async def _async_update_data(self):
         deadline = asyncio.get_running_loop().time() + 90.0
         self._poll_deadline = deadline
         try:
-            return await self._poll(deadline)
-        finally:
-            self._poll_deadline = None
-
-    async def _poll(self, deadline: float):
-        try:
             async with asyncio.timeout(90):
-
-                # ── Auto-Discovery BMS SN (einmalig) ─────────────────────
-                if not self.device_sn:
-                    try:
-                        sl_result = await self._api("/v1/device/storage/list", {})
-                        if _is_success(sl_result):
-                            device_list = (sl_result.get("data", {}) or {}).get("list", [])
-                            bms = (
-                                next((d for d in device_list
-                                      if str(d.get("deviceSn", "")).endswith(_BMS_SUFFIXES)), None)
-                                or (device_list[0] if device_list else None)
-                            )
-                            if bms:
-                                self.device_sn = bms.get("deviceSn", "")
-                                _LOGGER.info("Dyness: BMS SN ermittelt: %s", self.device_sn)
-                            else:
-                                raise UpdateFailed(
-                                    "Dyness: Keine Geräte auf diesem API-Account. "
-                                    "Bitte API-Zugangsdaten prüfen."
-                                )
-                    except UpdateFailed:
-                        raise
-                    except Exception as e:
-                        raise UpdateFailed(f"Dyness: BMS-Erkennung fehlgeschlagen: {e}") from e
-
-                # ── Gerät binden (einmalig) ───────────────────────────────
-                if not self._bound:
-                    try:
-                        bind_body = {"deviceSn": self.device_sn}
-                        if self.dongle_sn:
-                            bind_body["collectorSn"] = self.dongle_sn
-                        bind_result = await self._api("/v1/device/bindSn", bind_body)
-                        bind_code = str(bind_result.get("code", ""))
-                        if bind_code in ("0", "200", "500") or bind_result.get("code") in (0, 500):
-                            self._bound = True
-                            if bind_code == "500" or bind_result.get("code") == 500:
-                                _LOGGER.debug("Dyness bindSn: bereits gebunden – OK")
-                            else:
-                                _LOGGER.debug("Dyness bindSn erfolgreich")
-                        else:
-                            _LOGGER.warning(
-                                "Dyness bindSn: Code %s – Integration läuft trotzdem weiter.",
-                                bind_code
-                            )
-                            self._bound = True
-                    except UpdateFailed:
-                        raise
-                    except Exception as e:
-                        _LOGGER.warning("Dyness bindSn nicht erreichbar: %s", e)
-                        self._bound = True
-
-                # ── Statische Daten (einmalig) ────────────────────────────
-                if not self.station_info:
-                    try:
-                        result = await self._api(
-                            "/v1/station/info", {"deviceSn": self.device_sn}
-                        )
-                        if _is_success(result):
-                            self.station_info = result.get("data", {}) or {}
-                    except Exception as e:
-                        _LOGGER.warning("Dyness station/info nicht erreichbar: %s", e)
-
-                # ── Initial device_info/storage_info (startup only; periodic refresh runs after core) ──
-                self._storage_list_cycle = (self._storage_list_cycle + 1) % 3
-                need_initial_info = not self.device_info or not self.storage_info
-                if need_initial_info:
-                    if not self.device_info and self._has_budget(deadline):
-                        try:
-                            body = {"deviceSn": self.device_sn}
-                            if self.dongle_sn:
-                                body["collectorSn"] = self.dongle_sn
-                            result = await self._api(
-                                "/v1/device/household/storage/detail", body
-                            )
-                            if _is_success(result):
-                                self.device_info = result.get("data", {}) or {}
-                        except Exception as e:
-                            _LOGGER.warning("Dyness household/storage/detail nicht erreichbar: %s", e)
-
-                    if not self.storage_info and self._has_budget(deadline):
-                        try:
-                            result = await self._api("/v1/device/storage/list", {})
-                            if _is_success(result):
-                                device_list = (result.get("data", {}) or {}).get("list", [])
-                                match = next(
-                                    (d for d in device_list if d.get("deviceSn") == self.device_sn),
-                                    device_list[0] if device_list else {}
-                                )
-                                self.storage_info = match
-                        except Exception as e:
-                            _LOGGER.warning("Dyness storage/list nicht erreichbar: %s", e)
-
-                # ── realTime/data BMS (bei jedem Update) ──────────────────
-                rt_ok = False
-                try:
-                    body = {"deviceSn": self.device_sn}
-                    if self.dongle_sn:
-                        body["collectorSn"] = self.dongle_sn
-                    rt_result = await self._api("/v1/device/realTime/data", body)
-                    if _is_success(rt_result):
-                        rt_ok = True
-                        raw = rt_result.get("data", []) or []
-                        self.realtime_data = realtime_points(raw)
-                        _LOGGER.debug("Dyness realTime/data: %d Punkte", len(self.realtime_data))
-
-                        # ── Sub-Modul Discovery via SUB Point ─────────────
-                        # Sub-Modul Discovery — bei jedem Update prüfen ob neue Module dazugekommen sind
-                        sub_raw = self.realtime_data.get("SUB", "")
-                        if sub_raw:
-                            candidates = [s.strip() for s in str(sub_raw).split(",") if s.strip()]
-                            candidates = [
-                                s for s in candidates
-                                if not s.endswith(_BMS_SUFFIXES)
-                            ]
-                            if len(candidates) > 1:
-                                if set(candidates) != set(self._module_sns):
-                                    _LOGGER.info(
-                                        "Dyness: Sub-Module aktualisiert: %s → %s",
-                                        self._module_sns, candidates
-                                    )
-                                    self._module_sns = candidates
-                                    self._update_scan_interval()
-                            elif not self._module_sns:
-                                _LOGGER.debug(
-                                    "Dyness: Einzelnes Sub-Modul — kein separater Abruf (%s)",
-                                    candidates
-                                )
-                    else:
-                        _LOGGER.debug(
-                            "Dyness realTime/data: Code %s – %s",
-                            rt_result.get("code"), rt_result.get("info")
-                        )
-                except aiohttp.ClientConnectionError as e:
-                    # Host unreachable after all retries (DNS, refused, reset): every other
-                    # endpoint is on the same host, so abort instead of retrying each one.
-                    raise UpdateFailed(f"Dyness API unreachable: {e}") from e
-                except Exception as e:
-                    _LOGGER.warning("Dyness realTime/data nicht erreichbar: %s", e)
-
-                # ── getLastRunningDataBySn (bei jedem Update) ─────────────
-                run_ok = False
-                try:
-                    run_body = {"deviceSn": self.device_sn}
-                    if self.dongle_sn:
-                        run_body["collectorSn"] = self.dongle_sn
-                    run_result = await self._api(
-                        "/v1/device/getLastRunningDataBySn", run_body
-                    )
-                    if _is_success(run_result):
-                        run_ok = True
-                        self.running_data = run_result.get("data", {}) or {}
-                        all_null = all(
-                            v is None or v == ""
-                            for v in self.running_data.values()
-                        )
-                        if all_null:
-                            _LOGGER.debug(
-                                "Dyness getLastRunningDataBySn: Alle %d Felder null "
-                                "— kein Wechselrichter verbunden (normal bei reinen "
-                                "Batteriespeichern wie Junior Box oder Powerbox G2)",
-                                len(self.running_data)
-                            )
-                        else:
-                            _LOGGER.debug(
-                                "Dyness getLastRunningDataBySn: %d Felder, "
-                                "firmwareVersion=%s",
-                                len(self.running_data),
-                                self.running_data.get("firmwareVersion")
-                            )
-                    else:
-                        _LOGGER.debug(
-                            "Dyness getLastRunningDataBySn: Code %s – %s",
-                            run_result.get("code"), run_result.get("info")
-                        )
-                except Exception as e:
-                    _LOGGER.warning("Dyness getLastRunningDataBySn nicht erreichbar: %s", e)
-
-                # ── Leistungsdaten (core — before optional v2/settings) ──
-                # On Cygni, realTime/data + getLastRunningDataBySn supply every sensor (and
-                # overwrite getLastPowerDataBySn's SOC/power/current); skipping the >16 KB
-                # day-history call saves a large request every poll unless both failed this poll.
-                model_name = (
-                    self.device_info.get("deviceModelName")
-                    or self.storage_info.get("deviceModelName")
-                    or ""
-                )
-                skip_power_call = (
-                    _detect_schema(model_name, self.realtime_data) == SCHEMA_CYGNI
-                    and (rt_ok or run_ok)
-                )
-                power_ok = False
-                last_power_code = ""
-                last_power_info = "Unbekannt"
-                if skip_power_call:
-                    data = {}
-                else:
-                    body = {"pageNo": 1, "pageSize": 1, "deviceSn": self.device_sn}
-                    if self.dongle_sn:
-                        body["collectorSn"] = self.dongle_sn
-                    try:
-                        result = await self._api(
-                            "/v1/device/getLastPowerDataBySn", body
-                        )
-                        last_power_code = str(result.get("code", ""))
-                        last_power_info = result.get("info", "Unbekannt")
-                        power_ok = last_power_code in ("0", "200") or result.get("code") == 0
-                        if not power_ok:
-                            _LOGGER.warning(
-                                "Dyness getLastPowerDataBySn fehlgeschlagen – Code %s: %s (deviceSn=%s) "
-                                "— behalte letzten Stand",
-                                last_power_code, last_power_info, self.device_sn,
-                            )
-                            data = {}
-                        else:
-                            data = result.get("data", {})
-                    except Exception as e:
-                        _LOGGER.warning("Dyness getLastPowerDataBySn nicht erreichbar: %s", e)
-                        last_power_info = str(e)
-                        data = {}
-
-                if not (rt_ok or run_ok or power_ok):
-                    raise UpdateFailed(
-                        f"Dyness API Fehler (Code {last_power_code}): {last_power_info} "
-                        f"– deviceSn={self.device_sn}"
-                    )
-
-                # ── Optional calls (after core telemetry, all budget-guarded) ──
-                if self._storage_list_cycle == 0 and not need_initial_info:
-                    if self._has_budget(deadline):
-                        try:
-                            body = {"deviceSn": self.device_sn}
-                            if self.dongle_sn:
-                                body["collectorSn"] = self.dongle_sn
-                            result = await self._api(
-                                "/v1/device/household/storage/detail", body
-                            )
-                            if _is_success(result):
-                                self.device_info = result.get("data", {}) or {}
-                        except Exception as e:
-                            _LOGGER.warning("Dyness household/storage/detail nicht erreichbar: %s", e)
-                    if self._has_budget(deadline):
-                        try:
-                            result = await self._api("/v1/device/storage/list", {})
-                            if _is_success(result):
-                                device_list = (result.get("data", {}) or {}).get("list", [])
-                                match = next(
-                                    (d for d in device_list if d.get("deviceSn") == self.device_sn),
-                                    device_list[0] if device_list else {}
-                                )
-                                self.storage_info = match
-                        except Exception as e:
-                            _LOGGER.warning("Dyness storage/list nicht erreichbar: %s", e)
-
-                # ── Per-Modul realTime/data (budget-guarded) ──────────────
-                new_module_data: dict[str, dict] = {}
-                for sn in self._module_sns:
-                    if not self._has_budget(deadline):
-                        _LOGGER.debug("Dyness: skipping remaining sub-modules — poll time budget low")
-                        break
-                    try:
-                        if sn not in self._bound_sns:
-                            bind_res = await self._api(
-                                "/v1/device/bindSn", {"deviceSn": sn}
-                            )
-                            bind_code = str(bind_res.get("code", ""))
-                            if bind_code in ("0", "200", "500") or bind_res.get("code") in (0, 500):
-                                self._bound_sns.add(sn)
-                                _LOGGER.info("Dyness Sub-Modul gebunden: %s", sn)
-                            else:
-                                _LOGGER.warning(
-                                    "Dyness Sub-Modul Binding fehlgeschlagen: %s Code %s",
-                                    sn, bind_code
-                                )
-                                continue
-                            if not self._has_budget(deadline):
-                                break
-                        m_result = await self._api(
-                            "/v1/device/realTime/data", {"deviceSn": sn}
-                        )
-                        if _is_success(m_result):
-                            m_raw = m_result.get("data", []) or []
-                            m_pts = realtime_points(m_raw)
-                            mid = sn
-                            new_module_data[mid] = parse_module_points(sn, mid, m_pts)
-                            _LOGGER.debug("Dyness Modul %s: %d Punkte", mid, len(m_pts))
-                        else:
-                            _LOGGER.warning("Dyness Modul %s: Code %s", sn, m_result.get("code"))
-                    except Exception as e:
-                        _LOGGER.warning("Dyness Modul %s nicht erreichbar: %s", sn, e)
-                if new_module_data:
-                    self.module_data = new_module_data
-
-                # ── v2 API Daten (alle 3 Zyklen, budget-guarded) ─────────
-                self._v2_cycle = (self._v2_cycle + 1) % 3
-                run_v2 = (not self._v2_unavailable) and (self._v2_cycle == 0 or not self.v2_realtime_data)
-                if run_v2:
-                    v2_body = {"deviceSn": self.device_sn}
-                    if self._has_budget(deadline):
-                        try:
-                            v2_result = await self._api(
-                                "/v2/GetRealTimeDataBySN", v2_body
-                            )
-                            if _is_success(v2_result):
-                                # Response is nested (gridInfo, batteryInfo, ...): flatten into one dict
-                                self.v2_realtime_data = flatten_v2(v2_result.get("data", {}) or {})
-                            elif v2_result.get("status") == 404 or v2_result.get("code") == "404":
-                                _LOGGER.info("Dyness v2 API not available on this server/account — skipping v2 sensors")
-                                self._v2_unavailable = True
-                        except Exception as e:
-                            _LOGGER.debug("Dyness v2 GetRealTimeDataBySN: %s", e)
-
-                    if not self._v2_unavailable and self._has_budget(deadline):
-                        try:
-                            v2_result = await self._api(
-                                "/v2/GetStatusInfBySN", v2_body
-                            )
-                            if _is_success(v2_result):
-                                self.v2_status_data = v2_result.get("data", {}) or {}
-                        except Exception as e:
-                            _LOGGER.debug("Dyness v2 GetStatusInfBySN: %s", e)
-
-                if (
-                    not self._v2_unavailable
-                    and not self._settings_unavailable
-                    and (run_v2 or self._force_settings_fetch or not self.v2_work_mode_setting)
-                ):
-                    self._force_settings_fetch = False
-                    await self._fetch_settings(deadline=deadline)
-
-                data, alarm_texts = build_data(self._build_parse_input(), data)
-                self._handle_time_format_change(data.get("settings_time_format_detected"))
-                self._notify_alarms(alarm_texts)
-                return data
-
+                return await self._poll(deadline)
         except UpdateFailed:
             raise
         except asyncio.TimeoutError as err:
-            _LOGGER.warning("Dyness API Timeout – wird beim nächsten Update erneut versucht")
+            _LOGGER.warning("Dyness API timeout, retrying next update")
             raise UpdateFailed("Dyness API Timeout") from err
         except aiohttp.ClientError as err:
-            _LOGGER.error("Dyness Verbindungsfehler: %s", err)
-            raise UpdateFailed(f"Verbindungsfehler zur Dyness API: {err}") from err
+            _LOGGER.error("Dyness connection error: %s", err)
+            raise UpdateFailed(f"Dyness API connection error: {err}") from err
         except Exception as err:
-            _LOGGER.error("Dyness unerwarteter Fehler: %s", err, exc_info=True)
-            raise UpdateFailed(f"Unerwarteter Fehler: {err}") from err
+            _LOGGER.error("Dyness unexpected error: %s", err, exc_info=True)
+            raise UpdateFailed(f"Unexpected error: {err}") from err
+        finally:
+            self._poll_deadline = None
 
+    async def _poll(self, deadline: float) -> dict:
+        if not self.device_sn:
+            await self._discover_bms()
+        if not self._bound:
+            await self._bind_main()
+        if not self.station_info:
+            await self._fetch_station_info()
+
+        # Startup only; the periodic refresh runs after the core telemetry.
+        self._storage_list_cycle = (self._storage_list_cycle + 1) % 3
+        need_initial_info = not self.device_info or not self.storage_info
+        if need_initial_info:
+            if not self.device_info and self._has_budget(deadline):
+                await self._refresh_device_info()
+            if not self.storage_info and self._has_budget(deadline):
+                await self._refresh_storage_info()
+
+        rt_ok = await self._fetch_realtime()
+        run_ok = await self._fetch_running()
+        data, power_ok, power_code, power_info = await self._fetch_power(rt_ok or run_ok)
+        if not (rt_ok or run_ok or power_ok):
+            raise UpdateFailed(
+                f"Dyness API error (code {power_code}): {power_info} – deviceSn={self.device_sn}"
+            )
+
+        # ── Optional calls (after core telemetry, all budget-guarded) ──
+        if self._storage_list_cycle == 0 and not need_initial_info:
+            if self._has_budget(deadline):
+                await self._refresh_device_info()
+            if self._has_budget(deadline):
+                await self._refresh_storage_info()
+        await self._fetch_modules(deadline)
+        run_v2 = await self._fetch_v2(deadline)
+        if (
+            not self._v2_unavailable
+            and not self._settings_unavailable
+            and (run_v2 or self._force_settings_fetch or not self.v2_work_mode_setting)
+        ):
+            self._force_settings_fetch = False
+            await self._fetch_settings(deadline=deadline)
+
+        data, alarm_texts = build_data(self._build_parse_input(), data)
+        self._handle_time_format_change(data.get("settings_time_format_detected"))
+        self._notify_alarms(alarm_texts)
+        return data
+
+    async def _discover_bms(self) -> None:
+        """Pick the BMS SN from the account's storage list (once)."""
+        try:
+            result = await self._api("/v1/device/storage/list", {})
+        except Exception as e:
+            raise UpdateFailed(f"Dyness: BMS discovery failed: {e}") from e
+        if not _is_success(result):
+            return
+        device_list = (result.get("data", {}) or {}).get("list", [])
+        bms = (
+            next((d for d in device_list
+                  if str(d.get("deviceSn", "")).endswith(_BMS_SUFFIXES)), None)
+            or (device_list[0] if device_list else None)
+        )
+        if not bms:
+            raise UpdateFailed(
+                "Dyness: no devices on this API account. Check the API credentials."
+            )
+        self.device_sn = bms.get("deviceSn", "")
+        _LOGGER.info("Dyness: BMS SN discovered: %s", self.device_sn)
+
+    async def _bind(self, body: dict) -> bool:
+        """bindSn; code 500 means already bound, which is fine."""
+        result = await self._api("/v1/device/bindSn", body)
+        code = str(result.get("code", ""))
+        return code in ("0", "200", "500")
+
+    async def _bind_main(self) -> None:
+        # The poll continues whatever bindSn answers; it only has to be tried once.
+        try:
+            if await self._bind(self._device_body()):
+                _LOGGER.debug("Dyness bindSn: OK")
+            else:
+                _LOGGER.warning("Dyness bindSn: unexpected answer, continuing anyway")
+        except Exception as e:
+            _LOGGER.warning("Dyness bindSn unreachable: %s", e)
+        self._bound = True
+
+    async def _fetch_station_info(self) -> None:
+        try:
+            result = await self._api("/v1/station/info", {"deviceSn": self.device_sn})
+            if _is_success(result):
+                self.station_info = result.get("data", {}) or {}
+        except Exception as e:
+            _LOGGER.warning("Dyness station/info unreachable: %s", e)
+
+    async def _refresh_device_info(self) -> None:
+        try:
+            result = await self._api("/v1/device/household/storage/detail", self._device_body())
+            if _is_success(result):
+                self.device_info = result.get("data", {}) or {}
+        except Exception as e:
+            _LOGGER.warning("Dyness household/storage/detail unreachable: %s", e)
+
+    async def _refresh_storage_info(self) -> None:
+        try:
+            result = await self._api("/v1/device/storage/list", {})
+            if _is_success(result):
+                device_list = (result.get("data", {}) or {}).get("list", [])
+                self.storage_info = next(
+                    (d for d in device_list if d.get("deviceSn") == self.device_sn),
+                    device_list[0] if device_list else {}
+                )
+        except Exception as e:
+            _LOGGER.warning("Dyness storage/list unreachable: %s", e)
+
+    async def _fetch_realtime(self) -> bool:
+        """BMS realTime/data (every poll); also discovers sub-modules from the SUB point."""
+        try:
+            result = await self._api("/v1/device/realTime/data", self._device_body())
+        except aiohttp.ClientConnectionError as e:
+            # Host unreachable after all retries (DNS, refused, reset): every other
+            # endpoint is on the same host, so abort instead of retrying each one.
+            raise UpdateFailed(f"Dyness API unreachable: {e}") from e
+        except Exception as e:
+            _LOGGER.warning("Dyness realTime/data unreachable: %s", e)
+            return False
+        if not _is_success(result):
+            _LOGGER.debug("Dyness realTime/data: code %s – %s", result.get("code"), result.get("info"))
+            return False
+        self.realtime_data = realtime_points(result.get("data", []) or [])
+        _LOGGER.debug("Dyness realTime/data: %d points", len(self.realtime_data))
+        self._discover_modules(self.realtime_data.get("SUB", ""))
+        return True
+
+    def _discover_modules(self, sub_raw) -> None:
+        if not sub_raw:
+            return
+        candidates = [
+            s for s in (part.strip() for part in str(sub_raw).split(","))
+            if s and not s.endswith(_BMS_SUFFIXES)
+        ]
+        if len(candidates) > 1:
+            if set(candidates) != set(self._module_sns):
+                _LOGGER.info("Dyness: sub-modules updated: %s → %s", self._module_sns, candidates)
+                self._module_sns = candidates
+                self._update_scan_interval()
+        elif not self._module_sns:
+            _LOGGER.debug("Dyness: single sub-module, no separate fetch (%s)", candidates)
+
+    async def _fetch_running(self) -> bool:
+        try:
+            result = await self._api("/v1/device/getLastRunningDataBySn", self._device_body())
+        except Exception as e:
+            _LOGGER.warning("Dyness getLastRunningDataBySn unreachable: %s", e)
+            return False
+        if not _is_success(result):
+            _LOGGER.debug(
+                "Dyness getLastRunningDataBySn: code %s – %s", result.get("code"), result.get("info")
+            )
+            return False
+        self.running_data = result.get("data", {}) or {}
+        if all(v is None or v == "" for v in self.running_data.values()):
+            _LOGGER.debug(
+                "Dyness getLastRunningDataBySn: all %d fields null — no inverter attached "
+                "(normal for battery-only systems such as Junior Box or Powerbox G2)",
+                len(self.running_data),
+            )
+        else:
+            _LOGGER.debug(
+                "Dyness getLastRunningDataBySn: %d fields, firmwareVersion=%s",
+                len(self.running_data), self.running_data.get("firmwareVersion"),
+            )
+        return True
+
+    async def _fetch_power(self, core_ok: bool) -> tuple[dict, bool, str, str]:
+        """getLastPowerDataBySn → ``(data, ok, code, info)``.
+
+        On Cygni, realTime/data + getLastRunningDataBySn supply every sensor (and
+        overwrite this call's SOC/power/current); the >16 KB day-history call is
+        skipped unless both of those failed this poll.
+        """
+        model_name = (
+            self.device_info.get("deviceModelName")
+            or self.storage_info.get("deviceModelName")
+            or ""
+        )
+        if core_ok and _detect_schema(model_name, self.realtime_data) == SCHEMA_CYGNI:
+            return {}, False, "", "Unknown"
+        try:
+            result = await self._api(
+                "/v1/device/getLastPowerDataBySn", self._device_body(pageNo=1, pageSize=1)
+            )
+        except Exception as e:
+            _LOGGER.warning("Dyness getLastPowerDataBySn unreachable: %s", e)
+            return {}, False, "", str(e)
+        code = str(result.get("code", ""))
+        info = result.get("info", "Unknown")
+        if code in ("0", "200"):
+            return result.get("data", {}), True, code, info
+        _LOGGER.warning(
+            "Dyness getLastPowerDataBySn failed – code %s: %s (deviceSn=%s), keeping last values",
+            code, info, self.device_sn,
+        )
+        return {}, False, code, info
+
+    async def _fetch_modules(self, deadline: float) -> None:
+        """Per-module realTime/data (budget-guarded); binds each module once."""
+        new_module_data: dict[str, dict] = {}
+        for sn in self._module_sns:
+            if not self._has_budget(deadline):
+                _LOGGER.debug("Dyness: skipping remaining sub-modules, poll time budget low")
+                break
+            try:
+                if sn not in self._bound_sns:
+                    if not await self._bind({"deviceSn": sn}):
+                        _LOGGER.warning("Dyness sub-module bind failed: %s", sn)
+                        continue
+                    self._bound_sns.add(sn)
+                    _LOGGER.info("Dyness sub-module bound: %s", sn)
+                    if not self._has_budget(deadline):
+                        break
+                result = await self._api("/v1/device/realTime/data", {"deviceSn": sn})
+                if _is_success(result):
+                    points = realtime_points(result.get("data", []) or [])
+                    new_module_data[sn] = parse_module_points(sn, sn, points)
+                    _LOGGER.debug("Dyness module %s: %d points", sn, len(points))
+                else:
+                    _LOGGER.warning("Dyness module %s: code %s", sn, result.get("code"))
+            except Exception as e:
+                _LOGGER.warning("Dyness module %s unreachable: %s", sn, e)
+        if new_module_data:
+            self.module_data = new_module_data
+
+    async def _fetch_v2(self, deadline: float) -> bool:
+        """v2 realtime + status every 3rd poll (or until first success). Returns whether it ran."""
+        self._v2_cycle = (self._v2_cycle + 1) % 3
+        run_v2 = (not self._v2_unavailable) and (self._v2_cycle == 0 or not self.v2_realtime_data)
+        if not run_v2:
+            return False
+        body = {"deviceSn": self.device_sn}
+        if self._has_budget(deadline):
+            try:
+                result = await self._api("/v2/GetRealTimeDataBySN", body)
+                if _is_success(result):
+                    # Response is nested (gridInfo, batteryInfo, ...): flatten into one dict
+                    self.v2_realtime_data = flatten_v2(result.get("data", {}) or {})
+                elif result.get("status") == 404 or result.get("code") == "404":
+                    _LOGGER.info("Dyness v2 API not available on this server/account — skipping v2 sensors")
+                    self._v2_unavailable = True
+            except Exception as e:
+                _LOGGER.debug("Dyness v2 GetRealTimeDataBySN: %s", e)
+        if not self._v2_unavailable and self._has_budget(deadline):
+            try:
+                result = await self._api("/v2/GetStatusInfBySN", body)
+                if _is_success(result):
+                    self.v2_status_data = result.get("data", {}) or {}
+            except Exception as e:
+                _LOGGER.debug("Dyness v2 GetStatusInfBySN: %s", e)
+        return run_v2
 
     def _notify_alarms(self, alarm_texts: list[str]) -> None:
         """Raise a persistent notification when the set of active alarms changes; clear it when none remain."""

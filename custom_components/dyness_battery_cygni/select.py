@@ -10,7 +10,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .tou_entities import TouModeSelect, TouDaysSelect
+from .tou_entities import tou_selects
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -30,13 +30,7 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities
 ) -> None:
     coordinator = entry.runtime_data
-    tou_selects = []
-    for g in range(1, 5):
-        tou_selects += [
-            TouModeSelect(coordinator, entry, g),
-            TouDaysSelect(coordinator, entry, g),
-        ]
-    async_add_entities([DynessWorkModeSelect(coordinator, entry)] + tou_selects)
+    async_add_entities([DynessWorkModeSelect(coordinator, entry), *tou_selects(coordinator, entry)])
 
 
 class DynessWorkModeSelect(CoordinatorEntity, SelectEntity):

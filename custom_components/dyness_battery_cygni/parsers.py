@@ -660,6 +660,9 @@ def _parse_powerdepot(data: dict, rt: dict, src: ParseInput) -> None:
 
     # cycleCount aus Sub-Modul-Daten aggregieren (Point 13900)
     # kein Master-Point verfügbar → Mittelwert über alle Module
+    # NOTE: real module dicts (parse_module_points) use "cycle_count" and carry no "temp",
+    # and module_data is only added to data later in build_data, so on live polls these
+    # two blocks never fire. Kept as-is pending a PowerDepot fix.
     mod_cycles = [
         _to_float(m.get("cycleCount"))
         for m in (data.get("module_data") or {}).values()
@@ -797,6 +800,51 @@ _SCHEMA_PARSERS = {
 }
 
 
+# ── Lookup tables for build_data ─────────────────────────────────────────────
+
+# 2 = grid lost (seen on a Cygni during a grid outage 2026-10-23, with grid voltage 0 V
+# and the inverter reporting Off-Grid); it was previously shown as the raw "2".
+_GRID_STATUS = {"0": "Off Grid", "1": "On Grid", "2": "Off Grid"}
+_RUN_MODE    = {"0": "Self-use", "1": "Feed-in Priority", "2": "Backup", "3": "TOU (Time of Use)"}
+_INV_STATUS  = {
+    "0": "Waiting", "1": "Grid-Connected", "2": "Off-Grid",
+    "3": "Fault", "4": "Programming", "5": "Detection",
+}
+
+# The two v2 comm flags use opposite conventions (spec p17-18, confirmed on a Cygni 2026-10-22):
+# meterCommunicationStatus 0 = Normal, bmsCommunicationStatus 1 = Normal.
+_COMM_STATUS = {"0": "Normal", "1": "Abnormal"}
+_BMS_COMM    = {"0": "Abnormal", "1": "Normal"}
+_METER_TYPE  = {"0": "Not Connected", "1": "CT", "2": "Smart Meter"}
+_ON_OFF      = {"0": "Off", "1": "On"}
+# GetStatusInfBySN powerLimit = whether the export (grid power) limit is switched on,
+# not whether it is limiting right now (reads 1 overnight with zero PV).
+_POWER_LIMIT = {"0": "Disabled", "1": "Enabled"}
+
+# realTime/data alarm bits (value "1" = active), in notification order.
+_ALARM_BITS: dict[str, str] = {
+    "3201": "Cell voltage consistency warning",
+    "3202": "MOSFET high temperature",
+    "3203": "Cell low temperature",
+    "3204": "Cell high temperature",
+    "3205": "Cell low voltage",
+    "3206": "Cell high voltage",
+    "3207": "Pack low voltage",
+    "3208": "Pack high voltage",
+    "3305": "Internal communication error",
+    "3306": "Discharge overcurrent",
+    "3307": "Charge overcurrent",
+    "3308": "Cell temperature consistency warning",
+    # Tower
+    "5001": "Voltage spread alarm",
+    "5002": "Temperature spread alarm",
+    "5003": "Low insulation alarm",
+    "5101": "AFE communication error",
+    "5102": "BMS communication error",
+    "5104": "System fault",
+}
+
+
 def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
     """Build the coordinator data dict.
 
@@ -884,26 +932,14 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
         data.pop("tempBmsMin", None)
 
     # ── Berechnete Felder ─────────────────────────────────────
-    try:
-        vmax = _to_float(data.get("cellVoltageMax"))
-        vmin = _to_float(data.get("cellVoltageMin"))
-        if vmax is not None and vmin is not None and vmax > 0 and vmin > 0:
-            data["cellVoltageDiffMv"] = round((vmax - vmin) * 1000, 1)
-    except (ValueError, TypeError):  # pragma: no cover - _to_float already returns float or None
-        pass
+    vmax = _to_float(data.get("cellVoltageMax"))
+    vmin = _to_float(data.get("cellVoltageMin"))
+    if vmax is not None and vmin is not None and vmax > 0 and vmin > 0:
+        data["cellVoltageDiffMv"] = round((vmax - vmin) * 1000, 1)
 
     # ── getLastRunningDataBySn Felder ─────────────────────────
     rd = src.running_data
     if rd:
-        # 2 = grid lost (seen on a Cygni during a grid outage 2026-10-23, with grid voltage 0 V
-        # and the inverter reporting Off-Grid); it was previously shown as the raw "2".
-        _GRID_STATUS = {"0": "Off Grid", "1": "On Grid", "2": "Off Grid"}
-        _RUN_MODE    = {"0": "Self-use", "1": "Feed-in Priority", "2": "Backup", "3": "TOU (Time of Use)"}
-        _INV_STATUS  = {
-            "0": "Waiting", "1": "Grid-Connected", "2": "Off-Grid",
-            "3": "Fault", "4": "Programming", "5": "Detection",
-        }
-
         # Leistung
         for key, rdkey in [
             ("pvPower",       "pvPower"),
@@ -1020,16 +1056,6 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
         pass
 
     # ── v2 API Felder ─────────────────────────────────────────
-    # The two v2 comm flags use opposite conventions (spec p17-18, confirmed on a Cygni 2026-10-22):
-    # meterCommunicationStatus 0 = Normal, bmsCommunicationStatus 1 = Normal.
-    _COMM_STATUS   = {"0": "Normal", "1": "Abnormal"}
-    _BMS_COMM      = {"0": "Abnormal", "1": "Normal"}
-    _METER_TYPE    = {"0": "Not Connected", "1": "CT", "2": "Smart Meter"}
-    _ON_OFF        = {"0": "Off", "1": "On"}
-    # GetStatusInfBySN powerLimit = whether the export (grid power) limit is switched on,
-    # not whether it is limiting right now (reads 1 overnight with zero PV).
-    _POWER_LIMIT   = {"0": "Disabled", "1": "Enabled"}
-
     if src.v2_realtime_data:
         for key, v2key in [
             ("backupLoadPower",          "backupLoadPower"),
@@ -1069,42 +1095,15 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
             data["powerLimitActive"] = _POWER_LIMIT.get(str(sd["powerLimit"]), sd["powerLimit"])
 
     # ── Alarm-Text Dekodierung ────────────────────────────────
-    _ALARM_BITS_1 = {
-        "3201": "Cell voltage consistency warning",
-        "3202": "MOSFET high temperature",
-        "3203": "Cell low temperature",
-        "3204": "Cell high temperature",
-        "3205": "Cell low voltage",
-        "3206": "Cell high voltage",
-        "3207": "Pack low voltage",
-        "3208": "Pack high voltage",
-    }
-    _ALARM_BITS_2 = {
-        "3305": "Internal communication error",
-        "3306": "Discharge overcurrent",
-        "3307": "Charge overcurrent",
-        "3308": "Cell temperature consistency warning",
-    }
-    alarm_texts = []
-    for pid, label in {**_ALARM_BITS_1, **_ALARM_BITS_2}.items():
-        if str(rt.get(pid, "0")) == "1":
-            alarm_texts.append(label)
-    # Tower Alarm-Bits
-    _ALARM_BITS_TOWER = {
-        "5001": "Voltage spread alarm",
-        "5002": "Temperature spread alarm",
-        "5003": "Low insulation alarm",
-        "5101": "AFE communication error",
-        "5102": "BMS communication error",
-        "5104": "System fault",
-    }
-    for pid, label in _ALARM_BITS_TOWER.items():
-        if str(rt.get(pid, "0")) == "1":
-            alarm_texts.append(label)
+    alarm_texts = [label for pid, label in _ALARM_BITS.items() if str(rt.get(pid, "0")) == "1"]
     data["alarmText"] = ", ".join(alarm_texts) if alarm_texts else "OK"
 
     # ── stationName als Gerätename ─────────────────────────────
-    data["stationName"] = src.device_info.get("stationName") or                                           src.storage_info.get("stationName") or                                           "Dyness Battery"
+    data["stationName"] = (
+        src.device_info.get("stationName")
+        or src.storage_info.get("stationName")
+        or "Dyness Battery"
+    )
 
     # ── Voltage Limits ─────────────────────────────────────────
     if schema in (SCHEMA_JUNIOR, SCHEMA_DL5):

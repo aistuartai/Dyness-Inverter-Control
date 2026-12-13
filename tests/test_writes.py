@@ -225,13 +225,13 @@ async def test_tou_stage_then_confirm(hass: HomeAssistant, init_integration, moc
     await _call(hass, "number", "set_value", entity_id(hass, entry, "number", "tou_g1_power"), value=2000)
     await _call(hass, "select", "select_option", entity_id(hass, entry, "select", "tou_g1_days"), option="Weekdays")
 
-    with patch("custom_components.dyness_battery_cygni.tou_entities.pn_async_create") as notify:
+    with patch("custom_components.dyness_battery_cygni.config_entity.pn_async_create") as notify:
         await _press(hass, entry, "tou_stage_button")
     assert notify.call_args.kwargs["notification_id"] == "dyness_tou_stage"
     assert not calls_to(mock_api, TOU_PATH), "staging must never write to the inverter"
 
-    with patch("custom_components.dyness_battery_cygni.tou_entities.pn_async_create"), \
-         patch("custom_components.dyness_battery_cygni.tou_entities.pn_async_dismiss") as dismiss:
+    with patch("custom_components.dyness_battery_cygni.config_entity.pn_async_create"), \
+         patch("custom_components.dyness_battery_cygni.config_entity.pn_async_dismiss") as dismiss:
         await _press(hass, entry, "tou_confirm_button")
     dismiss.assert_called_once()
 
@@ -256,8 +256,8 @@ async def test_tou_confirm_without_stage_refuses(hass: HomeAssistant, init_integ
 
 
 async def test_tou_confirm_is_single_use(hass: HomeAssistant, init_integration, mock_api) -> None:
-    with patch("custom_components.dyness_battery_cygni.tou_entities.pn_async_create"), \
-         patch("custom_components.dyness_battery_cygni.tou_entities.pn_async_dismiss"):
+    with patch("custom_components.dyness_battery_cygni.config_entity.pn_async_create"), \
+         patch("custom_components.dyness_battery_cygni.config_entity.pn_async_dismiss"):
         await _press(hass, init_integration, "tou_stage_button")
         await _press(hass, init_integration, "tou_confirm_button")
         with pytest.raises(HomeAssistantError, match="No staged TOU changes"):
@@ -321,8 +321,8 @@ async def test_tou_stage_rejects_equal_start_and_end(hass: HomeAssistant, init_i
 async def test_battery_stage_then_confirm(hass: HomeAssistant, init_integration, mock_api) -> None:
     entry = init_integration
     await _call(hass, "number", "set_value", entity_id(hass, entry, "number", "battery_on_grid_dod"), value=85)
-    with patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_create"), \
-         patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_dismiss"):
+    with patch("custom_components.dyness_battery_cygni.config_entity.pn_async_create"), \
+         patch("custom_components.dyness_battery_cygni.config_entity.pn_async_dismiss"):
         await _press(hass, entry, "battery_stage_button")
         assert not calls_to(mock_api, "/v2/SetBatterySetting")
         await _press(hass, entry, "battery_confirm_button")
@@ -344,8 +344,8 @@ async def test_peak_stage_then_confirm(hass: HomeAssistant, init_integration, mo
     await _call(hass, "switch", "turn_on", entity_id(hass, entry, "switch", "peak_enabled"))
     await _call(hass, "time", "set_value", entity_id(hass, entry, "time", "peak_start"), time="17:58:00")
     await _call(hass, "time", "set_value", entity_id(hass, entry, "time", "peak_end"), time="21:01:00")
-    with patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_create"), \
-         patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_dismiss"):
+    with patch("custom_components.dyness_battery_cygni.config_entity.pn_async_create"), \
+         patch("custom_components.dyness_battery_cygni.config_entity.pn_async_dismiss"):
         await _press(hass, entry, "peak_stage_button")
         await _press(hass, entry, "peak_confirm_button")
     assert calls_to(mock_api, "/v2/SetPeakControlSetting") == [{
@@ -365,8 +365,8 @@ async def test_peak_power_number_reaches_payload(hass: HomeAssistant, init_integ
     await _call(hass, "switch", "turn_on", entity_id(hass, entry, "switch", "peak_supported"))
     await hass.async_block_till_done()
     await _call(hass, "number", "set_value", entity_id(hass, entry, "number", "peak_power"), value=30)
-    with patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_create"), \
-         patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_dismiss"):
+    with patch("custom_components.dyness_battery_cygni.config_entity.pn_async_create"), \
+         patch("custom_components.dyness_battery_cygni.config_entity.pn_async_dismiss"):
         await _press(hass, entry, "peak_stage_button")
         await _press(hass, entry, "peak_confirm_button")
     assert calls_to(mock_api, "/v2/SetPeakControlSetting")[-1]["peakControlPower"] == "30"
@@ -387,8 +387,8 @@ async def test_load_stage_then_confirm(hass: HomeAssistant, init_integration, mo
     await hass.async_block_till_done()
     await _call(hass, "number", "set_value", entity_id(hass, entry, "number", "load_relay_close_soc"), value=85)
     await _call(hass, "number", "set_value", entity_id(hass, entry, "number", "load_relay_open_soc"), value=30)
-    with patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_create"), \
-         patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_dismiss"):
+    with patch("custom_components.dyness_battery_cygni.config_entity.pn_async_create"), \
+         patch("custom_components.dyness_battery_cygni.config_entity.pn_async_dismiss"):
         await _press(hass, entry, "load_stage_button")
         assert not calls_to(mock_api, "/v2/SetLoadControlSetting")
         await _press(hass, entry, "load_confirm_button")
@@ -405,7 +405,7 @@ async def test_tou_confirm_failure_keeps_entities_dirty(
     pwr_eid = entity_id(hass, entry, "number", "tou_g1_power")
     await _call(hass, "number", "set_value", pwr_eid, value=4000)
 
-    with patch("custom_components.dyness_battery_cygni.tou_entities.pn_async_create"):
+    with patch("custom_components.dyness_battery_cygni.config_entity.pn_async_create"):
         await _press(hass, entry, "tou_stage_button")
 
     override_endpoint(mock_api, TOU_PATH, {"code": "500", "data": None, "info": "Network Anomaly"})

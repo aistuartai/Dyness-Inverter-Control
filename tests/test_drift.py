@@ -58,7 +58,7 @@ async def test_dirty_edit_protected_from_background_poll_and_cleared_by_sync(
     assert hass.states.get(on_grid).state == "50.0"
 
     # Stage preview flags the drift
-    with patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_create") as notify:
+    with patch("custom_components.dyness_battery_cygni.config_entity.pn_async_create") as notify:
         await hass.services.async_call(
             "button", "press", {"entity_id": entity_id(hass, entry, "button", "battery_stage_button")},
             blocking=True,
@@ -86,8 +86,8 @@ async def test_confirm_holds_pending_value_when_cloud_readback_lags(
     on_grid = entity_id(hass, entry, "number", "battery_on_grid_dod")
     await _set_num(hass, on_grid, 70)
 
-    with patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_create"), \
-         patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_dismiss"):
+    with patch("custom_components.dyness_battery_cygni.config_entity.pn_async_create"), \
+         patch("custom_components.dyness_battery_cygni.config_entity.pn_async_dismiss"):
         await hass.services.async_call(
             "button", "press", {"entity_id": entity_id(hass, entry, "button", "battery_stage_button")},
             blocking=True,
@@ -110,8 +110,8 @@ async def test_pending_hold_ignores_stale_cached_readback_after_ttl(
     await _set_num(hass, on_grid, 70)
 
     # Confirm 70 while GetBatterySetting returns stale 85 (consumes seq S+1)
-    with patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_create"), \
-         patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_dismiss"):
+    with patch("custom_components.dyness_battery_cygni.config_entity.pn_async_create"), \
+         patch("custom_components.dyness_battery_cygni.config_entity.pn_async_dismiss"):
         await hass.services.async_call(
             "button", "press", {"entity_id": entity_id(hass, entry, "button", "battery_stage_button")},
             blocking=True,
@@ -138,8 +138,8 @@ async def test_pending_hold_ignores_stale_cached_readback_after_ttl(
 
     # Now confirm 70 again, and have a fresh fetch return 70 -> releases immediately (before TTL)
     await _set_num(hass, on_grid, 70)
-    with patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_create"), \
-         patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_dismiss"):
+    with patch("custom_components.dyness_battery_cygni.config_entity.pn_async_create"), \
+         patch("custom_components.dyness_battery_cygni.config_entity.pn_async_dismiss"):
         await hass.services.async_call(
             "button", "press", {"entity_id": entity_id(hass, entry, "button", "battery_stage_button")},
             blocking=True,
@@ -166,8 +166,8 @@ async def test_pending_hold_ignores_sibling_endpoint_success(
     coordinator = entry.runtime_data
     on_grid = entity_id(hass, entry, "number", "battery_on_grid_dod")
     await _set_num(hass, on_grid, 70)
-    with patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_create"), \
-         patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_dismiss"):
+    with patch("custom_components.dyness_battery_cygni.config_entity.pn_async_create"), \
+         patch("custom_components.dyness_battery_cygni.config_entity.pn_async_dismiss"):
         await hass.services.async_call(
             "button", "press", {"entity_id": entity_id(hass, entry, "button", "battery_stage_button")},
             blocking=True,
@@ -223,8 +223,8 @@ async def test_custom_days_passthrough_preserved_on_stage(
     assert state.state == "Custom"
     assert state.attributes["inverter_value"] == "0,2,4"
 
-    with patch("custom_components.dyness_battery_cygni.tou_entities.pn_async_create"), \
-         patch("custom_components.dyness_battery_cygni.tou_entities.pn_async_dismiss"):
+    with patch("custom_components.dyness_battery_cygni.config_entity.pn_async_create"), \
+         patch("custom_components.dyness_battery_cygni.config_entity.pn_async_dismiss"):
         await hass.services.async_call(
             "button", "press", {"entity_id": entity_id(hass, mock_config_entry, "button", "tou_stage_button")},
             blocking=True,

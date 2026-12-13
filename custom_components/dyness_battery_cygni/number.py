@@ -1,29 +1,15 @@
-"""Number platform for Dyness Battery - Cygni Control (TOU settings)."""
+"""Number platform for Dyness Battery - Cygni Control."""
 from __future__ import annotations
 
-from homeassistant.components.number import NumberEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .tou_entities import TouPowerNumber, TouDodNumber, TouSocMaxNumber
-from .settings_entities import make_battery_entities, make_peak_entities, make_load_entities
+from .settings_entities import settings_numbers
+from .tou_entities import tou_numbers
 
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities
 ) -> None:
     coordinator = entry.runtime_data
-    entities = []
-    for g in range(1, 5):
-        entities += [
-            TouPowerNumber(coordinator, entry, g),
-            TouDodNumber(coordinator, entry, g),
-            TouSocMaxNumber(coordinator, entry, g),
-        ]
-    entities += [
-        e for e in make_battery_entities(coordinator, entry)
-        + make_peak_entities(coordinator, entry)
-        + make_load_entities(coordinator, entry)
-        if isinstance(e, NumberEntity)
-    ]
-    async_add_entities(entities)
+    async_add_entities(tou_numbers(coordinator, entry) + settings_numbers(coordinator, entry))
