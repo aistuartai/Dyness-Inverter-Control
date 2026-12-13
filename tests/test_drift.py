@@ -158,6 +158,36 @@ async def test_pending_hold_ignores_stale_cached_readback_after_ttl(
     assert hass.states.get(on_grid).state == "70.0"
 
 
+async def test_pending_hold_ignores_sibling_endpoint_success(
+    hass: HomeAssistant, init_integration, mock_api
+) -> None:
+    """GetBatterySetting failing while GetWorkModeSetting succeeds must not release a battery hold."""
+    entry = init_integration
+    coordinator = entry.runtime_data
+    on_grid = entity_id(hass, entry, "number", "battery_on_grid_dod")
+    await _set_num(hass, on_grid, 70)
+    with patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_create"), \
+         patch("custom_components.dyness_battery_cygni.settings_entities.pn_async_dismiss"):
+        await hass.services.async_call(
+            "button", "press", {"entity_id": entity_id(hass, entry, "button", "battery_stage_button")},
+            blocking=True,
+        )
+        await hass.services.async_call(
+            "button", "press", {"entity_id": entity_id(hass, entry, "button", "battery_confirm_button")},
+            blocking=True,
+        )
+    entity = coordinator._settings_entity_refs["battery_on_grid_dod"]
+    assert entity._pending_expected == 70.0
+
+    override_endpoint(mock_api, "/v2/GetBatterySetting", {"code": "500", "data": None, "info": "busy"})
+    entity._pending_until = 0.0  # TTL expired
+    await coordinator.async_refresh_settings()
+    await hass.async_block_till_done()
+    # Only the work-mode endpoint was fresh; the cached battery payload (85) is not new data.
+    assert entity._pending_expected == 70.0
+    assert hass.states.get(on_grid).state == "70.0"
+
+
 async def test_peak_and_load_readback_gated_by_supported_switches(
     hass: HomeAssistant, init_integration, mock_api
 ) -> None:

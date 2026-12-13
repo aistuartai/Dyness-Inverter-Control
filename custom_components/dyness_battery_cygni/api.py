@@ -19,9 +19,6 @@ import aiohttp
 
 _LOGGER = logging.getLogger(__package__)
 
-# API Rate-Limit: max ~60 Calls/Stunde = 1/Minute
-# Pro Update: 3 Basis-Calls + 2 pro Sub-Modul
-# 1-2 Module → 5 Min, 3-4 Module → 10 Min, 5+ Module → 15 Min
 MIN_CALL_INTERVAL = 1.5
 RATE_LIMIT_BACKOFF = 10
 MAX_RETRIES = 3
@@ -29,6 +26,9 @@ MAX_RETRIES = 3
 # budget and take every sensor unavailable (seen every third poll during Dyness
 # "Network Anomaly" periods); a timed-out request now only costs its own data.
 REQUEST_TIMEOUT = 20
+# getLastPowerDataBySn ignores pageSize and returns a whole day of 5-minute rows
+# (multi-MB lines in the debug log); bodies are cut to this many characters.
+DEBUG_BODY_CHARS = 1000
 
 
 def get_gmt_time() -> str:
@@ -89,6 +89,7 @@ class DynessApiClient:
         self._clock = clock
         self._sleep = sleep
         self._last_call_time = 0.0
+        self._lock = asyncio.Lock()
 
     def _now(self) -> float:
         return self._clock() if self._clock else asyncio.get_running_loop().time()
@@ -96,19 +97,31 @@ class DynessApiClient:
     async def _wait(self, seconds: float) -> None:
         await (self._sleep or asyncio.sleep)(seconds)
 
-    async def call(self, path: str, body_dict: dict) -> dict:
+    def _fits_deadline(self, wait: float, deadline: float | None) -> bool:
+        """True if waiting ``wait`` s still leaves room for one more request before ``deadline``."""
+        return deadline is None or self._now() + wait + REQUEST_TIMEOUT <= deadline
+
+    async def call(self, path: str, body_dict: dict, *, deadline: float | None = None) -> dict:
         """POST ``body_dict`` to ``path``; returns the decoded JSON, or {} on rate limit / non-JSON.
 
         HTTP 429 backs off 10/20/40 s; connection errors retry after 1/2/4 s and
-        re-raise once retries are exhausted.
+        re-raise once retries are exhausted. With ``deadline`` (loop time), a retry
+        whose backoff would overrun it is skipped instead: 429 returns {}, a
+        connection error re-raises. Calls are serialized so the spacing holds even
+        when entities call outside the coordinator's poll.
         """
+        async with self._lock:
+            return await self._call(path, body_dict, deadline)
+
+    async def _call(self, path: str, body_dict: dict, deadline: float | None) -> dict:
         label = "Dyness v2" if path.startswith("/v2/") else "Dyness"
         elapsed = self._now() - self._last_call_time
         if elapsed < MIN_CALL_INTERVAL:
             await self._wait(MIN_CALL_INTERVAL - elapsed)
         url = f"{self._api_base}/openapi/ems-device{path}"
         body = json.dumps(body_dict, separators=(',', ':'))
-        for attempt in range(MAX_RETRIES + 1):
+        attempts = MAX_RETRIES + 1
+        for attempt in range(attempts):
             self._last_call_time = self._now()
             headers = build_headers(self._api_id, self._api_secret, body, path)
             try:
@@ -117,16 +130,23 @@ class DynessApiClient:
                 ) as response:
                     if response.status == 429:
                         wait = RATE_LIMIT_BACKOFF * (2 ** attempt)
+                        retry = attempt < MAX_RETRIES and self._fits_deadline(wait, deadline)
                         _LOGGER.warning(
-                            "%s: Rate-Limit (429) auf %s – Retry %d/%d in %ds",
-                            label, path, attempt + 1, MAX_RETRIES, wait,
+                            "%s %s: rate limited (429), attempt %d/%d — %s",
+                            label, path, attempt + 1, attempts,
+                            f"retrying in {wait}s" if retry else "giving up this cycle",
                         )
-                        if attempt < MAX_RETRIES:
+                        if retry:
                             await self._wait(wait)
                             continue
                         return {}
                     raw_text = await response.text()
-                    _LOGGER.debug("%s %s: %s", label, path, raw_text)
+                    if _LOGGER.isEnabledFor(logging.DEBUG):
+                        _LOGGER.debug(
+                            "%s %s (%d chars): %s%s", label, path, len(raw_text),
+                            raw_text[:DEBUG_BODY_CHARS],
+                            "…" if len(raw_text) > DEBUG_BODY_CHARS else "",
+                        )
                     try:
                         return json.loads(raw_text)
                     except json.JSONDecodeError:
@@ -138,10 +158,12 @@ class DynessApiClient:
                                 label, path, REQUEST_TIMEOUT)
                 return {}
             except aiohttp.ClientError as e:
-                _LOGGER.warning("%s %s Verbindungsfehler (Versuch %d/%d): %s",
-                                label, path, attempt + 1, MAX_RETRIES, e)
-                if attempt < MAX_RETRIES:
-                    await self._wait(2 ** attempt)
+                wait = 2 ** attempt
+                retry = attempt < MAX_RETRIES and self._fits_deadline(wait, deadline)
+                _LOGGER.warning("%s %s connection error, attempt %d/%d: %s",
+                                label, path, attempt + 1, attempts, e)
+                if retry:
+                    await self._wait(wait)
                     continue
                 raise
         return {}  # pragma: no cover - every loop path returns, continues or raises

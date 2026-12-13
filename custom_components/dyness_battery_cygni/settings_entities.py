@@ -28,6 +28,8 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .parsers import readback_source
+
 _LOGGER = logging.getLogger(__name__)
 
 _PENDING_CONFIRM_TTL = 120.0  # seconds to hold confirmed value if cloud read-back lags
@@ -75,7 +77,7 @@ class _ReadbackMixin:
     def mark_confirmed(self, expected_value) -> None:
         self._dirty = False
         self._pending_expected = expected_value
-        self._pending_since_seq = getattr(self.coordinator, "settings_fetch_seq", 0)
+        self._pending_since_seq = self._readback_seq()
         try:
             self._pending_until = asyncio.get_running_loop().time() + _PENDING_CONFIRM_TTL
         except RuntimeError:
@@ -86,6 +88,13 @@ class _ReadbackMixin:
         self._pending_expected = None
         self._pending_until = 0.0
         self._pending_since_seq = 0
+
+    def _readback_seq(self) -> int:
+        """Successful fetch count of the endpoint behind this entity's read-back key."""
+        seqs = getattr(self.coordinator, "settings_fetch_seqs", None)
+        if not isinstance(seqs, dict):
+            return 0
+        return seqs.get(readback_source(self._readback_key), 0)
 
     def _raw_inverter_value(self):
         data = self.coordinator.data or {}
@@ -122,7 +131,7 @@ class _ReadbackMixin:
         if inv is None or self._dirty:
             return
         if self._pending_expected is not None:
-            current_seq = getattr(self.coordinator, "settings_fetch_seq", 0)
+            current_seq = self._readback_seq()
             if current_seq <= self._pending_since_seq:
                 # No newer settings fetch since Confirm (or since last consumed stale fetch).
                 return

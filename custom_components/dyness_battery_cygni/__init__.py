@@ -180,7 +180,9 @@ class DynessDataCoordinator(DataUpdateCoordinator):
         self._settings_unavailable: bool = False # True after 3 consecutive startup GetWorkModeSetting failures
         self._settings_ever_ok: bool = False     # Once True, transient outages won't permanently disable read-back
         self._settings_failures: int = 0
-        self.settings_fetch_seq: int = 0         # Incremented on each successful settings fetch
+        # Successful fetch count per settings attr (e.g. "v2_battery_setting")
+        self.settings_fetch_seqs: dict[str, int] = {}
+        self._poll_deadline: float | None = None  # loop time; set while a poll runs
         self._settings_lock = asyncio.Lock()
         self._force_settings_fetch: bool = False
         self._last_confirmed_time_format: str | None = None
@@ -231,7 +233,6 @@ class DynessDataCoordinator(DataUpdateCoordinator):
             if self._is_feature_supported("load_supported"):
                 targets.append(("/v2/GetLoadControlSetting", "v2_load_control_setting"))
 
-            any_ok = False
             wm_attempted = False
             wm_ok = False
             for path, attr in targets:
@@ -241,10 +242,12 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                 if path == "/v2/GetWorkModeSetting":
                     wm_attempted = True
                 try:
-                    res = await self._client.call(path, v2_body)
+                    res = await self._client.call(path, v2_body, deadline=deadline)
                     if _is_success(res):
                         setattr(self, attr, res.get("data", {}) or {})
-                        any_ok = True
+                        # Per endpoint: a pending hold must only treat a fetch of *its own*
+                        # endpoint as fresh, not a sibling endpoint's success.
+                        self.settings_fetch_seqs[attr] = self.settings_fetch_seqs.get(attr, 0) + 1
                         if path == "/v2/GetWorkModeSetting":
                             wm_ok = True
                     elif res.get("status") == 404 or res.get("code") == "404":
@@ -252,8 +255,6 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                 except Exception as e:
                     _LOGGER.debug("Dyness %s: %s", path, e)
 
-            if any_ok:
-                self.settings_fetch_seq += 1
             if wm_attempted:
                 if wm_ok:
                     self._settings_ever_ok = True
@@ -330,6 +331,10 @@ class DynessDataCoordinator(DataUpdateCoordinator):
 
     # ── Control methods ───────────────────────────────────────────────────────
 
+    async def _api(self, path: str, body: dict) -> dict:
+        """Poll-path read: retries never back off past the current poll's deadline."""
+        return await self._client.call(path, body, deadline=self._poll_deadline)
+
     async def _write(self, path: str, body: dict, label: str) -> None:
         result = await self._client.call(path, body)
         if not _is_success(result):
@@ -392,14 +397,21 @@ class DynessDataCoordinator(DataUpdateCoordinator):
             )
 
     async def _async_update_data(self):
+        deadline = asyncio.get_running_loop().time() + 90.0
+        self._poll_deadline = deadline
         try:
-            deadline = asyncio.get_running_loop().time() + 90.0
+            return await self._poll(deadline)
+        finally:
+            self._poll_deadline = None
+
+    async def _poll(self, deadline: float):
+        try:
             async with asyncio.timeout(90):
 
                 # ── Auto-Discovery BMS SN (einmalig) ─────────────────────
                 if not self.device_sn:
                     try:
-                        sl_result = await self._client.call("/v1/device/storage/list", {})
+                        sl_result = await self._api("/v1/device/storage/list", {})
                         if _is_success(sl_result):
                             device_list = (sl_result.get("data", {}) or {}).get("list", [])
                             bms = (
@@ -426,7 +438,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                         bind_body = {"deviceSn": self.device_sn}
                         if self.dongle_sn:
                             bind_body["collectorSn"] = self.dongle_sn
-                        bind_result = await self._client.call("/v1/device/bindSn", bind_body)
+                        bind_result = await self._api("/v1/device/bindSn", bind_body)
                         bind_code = str(bind_result.get("code", ""))
                         if bind_code in ("0", "200", "500") or bind_result.get("code") in (0, 500):
                             self._bound = True
@@ -449,7 +461,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                 # ── Statische Daten (einmalig) ────────────────────────────
                 if not self.station_info:
                     try:
-                        result = await self._client.call(
+                        result = await self._api(
                             "/v1/station/info", {"deviceSn": self.device_sn}
                         )
                         if _is_success(result):
@@ -466,7 +478,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                             body = {"deviceSn": self.device_sn}
                             if self.dongle_sn:
                                 body["collectorSn"] = self.dongle_sn
-                            result = await self._client.call(
+                            result = await self._api(
                                 "/v1/device/household/storage/detail", body
                             )
                             if _is_success(result):
@@ -476,7 +488,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
 
                     if not self.storage_info and self._has_budget(deadline):
                         try:
-                            result = await self._client.call("/v1/device/storage/list", {})
+                            result = await self._api("/v1/device/storage/list", {})
                             if _is_success(result):
                                 device_list = (result.get("data", {}) or {}).get("list", [])
                                 match = next(
@@ -493,7 +505,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                     body = {"deviceSn": self.device_sn}
                     if self.dongle_sn:
                         body["collectorSn"] = self.dongle_sn
-                    rt_result = await self._client.call("/v1/device/realTime/data", body)
+                    rt_result = await self._api("/v1/device/realTime/data", body)
                     if _is_success(rt_result):
                         rt_ok = True
                         raw = rt_result.get("data", []) or []
@@ -527,6 +539,10 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                             "Dyness realTime/data: Code %s – %s",
                             rt_result.get("code"), rt_result.get("info")
                         )
+                except aiohttp.ClientConnectionError as e:
+                    # Host unreachable after all retries (DNS, refused, reset): every other
+                    # endpoint is on the same host, so abort instead of retrying each one.
+                    raise UpdateFailed(f"Dyness API unreachable: {e}") from e
                 except Exception as e:
                     _LOGGER.warning("Dyness realTime/data nicht erreichbar: %s", e)
 
@@ -536,7 +552,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                     run_body = {"deviceSn": self.device_sn}
                     if self.dongle_sn:
                         run_body["collectorSn"] = self.dongle_sn
-                    run_result = await self._client.call(
+                    run_result = await self._api(
                         "/v1/device/getLastRunningDataBySn", run_body
                     )
                     if _is_success(run_result):
@@ -591,7 +607,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                     if self.dongle_sn:
                         body["collectorSn"] = self.dongle_sn
                     try:
-                        result = await self._client.call(
+                        result = await self._api(
                             "/v1/device/getLastPowerDataBySn", body
                         )
                         last_power_code = str(result.get("code", ""))
@@ -624,7 +640,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                             body = {"deviceSn": self.device_sn}
                             if self.dongle_sn:
                                 body["collectorSn"] = self.dongle_sn
-                            result = await self._client.call(
+                            result = await self._api(
                                 "/v1/device/household/storage/detail", body
                             )
                             if _is_success(result):
@@ -633,7 +649,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                             _LOGGER.warning("Dyness household/storage/detail nicht erreichbar: %s", e)
                     if self._has_budget(deadline):
                         try:
-                            result = await self._client.call("/v1/device/storage/list", {})
+                            result = await self._api("/v1/device/storage/list", {})
                             if _is_success(result):
                                 device_list = (result.get("data", {}) or {}).get("list", [])
                                 match = next(
@@ -652,7 +668,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                         break
                     try:
                         if sn not in self._bound_sns:
-                            bind_res = await self._client.call(
+                            bind_res = await self._api(
                                 "/v1/device/bindSn", {"deviceSn": sn}
                             )
                             bind_code = str(bind_res.get("code", ""))
@@ -667,7 +683,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                                 continue
                             if not self._has_budget(deadline):
                                 break
-                        m_result = await self._client.call(
+                        m_result = await self._api(
                             "/v1/device/realTime/data", {"deviceSn": sn}
                         )
                         if _is_success(m_result):
@@ -690,7 +706,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                     v2_body = {"deviceSn": self.device_sn}
                     if self._has_budget(deadline):
                         try:
-                            v2_result = await self._client.call(
+                            v2_result = await self._api(
                                 "/v2/GetRealTimeDataBySN", v2_body
                             )
                             if _is_success(v2_result):
@@ -704,7 +720,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
 
                     if not self._v2_unavailable and self._has_budget(deadline):
                         try:
-                            v2_result = await self._client.call(
+                            v2_result = await self._api(
                                 "/v2/GetStatusInfBySN", v2_body
                             )
                             if _is_success(v2_result):

@@ -56,6 +56,27 @@ async def test_requests_are_signed_with_path_excluding_prefix(hass: HomeAssistan
         assert set(headers) >= {"Content-MD5", "Date", "Content-Type"}
 
 
+async def test_unreachable_host_aborts_poll_after_first_endpoint(
+    hass: HomeAssistant, init_integration, mock_api
+) -> None:
+    """DNS/connect failure on realTime/data must not be retried endpoint by endpoint."""
+    import aiohttp
+
+    coordinator = init_integration.runtime_data
+    coordinator._client._sleep = AsyncMock()
+    mock_api.clear_requests()
+    for path in READ_ENDPOINTS:
+        mock_api.post(f"{URL_PREFIX}{path}", exc=aiohttp.ClientConnectionError("dns"))
+
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert coordinator.last_update_success is False
+    assert len(calls_to(mock_api, "/v1/device/realTime/data")) == 4   # its own retries only
+    assert not calls_to(mock_api, "/v1/device/getLastRunningDataBySn")
+    assert not calls_to(mock_api, "/v2/GetRealTimeDataBySN")
+
+
 async def test_total_api_failure_retries_setup(hass: HomeAssistant, mock_config_entry, aioclient_mock) -> None:
     _fail_all(aioclient_mock)
     mock_config_entry.add_to_hass(hass)

@@ -143,6 +143,24 @@ def _match_days_preset(week: str | None) -> tuple[str | None, str | None]:
     return "Custom", ",".join(days)
 
 
+def readback_source(readback_key: str | None) -> str | None:
+    """Coordinator attr of the Get*Setting endpoint that supplies ``readback_key``."""
+    if not readback_key:
+        return None
+    if readback_key == "work_mode" or (
+        len(readback_key) > 2 and readback_key[0] == "g" and readback_key[1] in "1234" and readback_key[2] == "_"
+    ):
+        return "v2_work_mode_setting"
+    for prefix, attr in (
+        ("battery_", "v2_battery_setting"),
+        ("peak_", "v2_peak_control_setting"),
+        ("load_", "v2_load_control_setting"),
+    ):
+        if readback_key.startswith(prefix):
+            return attr
+    return None
+
+
 def parse_settings_readback(
     work_mode_setting: dict,
     battery_setting: dict,
