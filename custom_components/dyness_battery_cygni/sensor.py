@@ -1,4 +1,4 @@
-"""Sensoren für Dyness Battery Integration."""
+"""Sensors for the Dyness Battery integration."""
 import logging
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
 from homeassistant.const import (
@@ -17,7 +17,7 @@ _LOGGER = logging.getLogger(__name__)
 _D = EntityCategory.DIAGNOSTIC
 
 SENSORS = [
-    # ── Haupt-Sensoren ────────────────────────────────────────────────────────
+    # ── Main sensors ──────────────────────────────────────────────────────────
     ("soc",                    "battery_soc",            PERCENTAGE,                   SensorDeviceClass.BATTERY,     SensorStateClass.MEASUREMENT,      "mdi:battery-high",           None, None),
     ("realTimePower",          "battery_power",          UnitOfPower.WATT,             SensorDeviceClass.POWER,       SensorStateClass.MEASUREMENT,      "mdi:lightning-bolt",         None, None),
     ("realTimeCurrent",        "battery_current",        UnitOfElectricCurrent.AMPERE, SensorDeviceClass.CURRENT,     SensorStateClass.MEASUREMENT,      "mdi:current-dc",             None, None),
@@ -37,10 +37,10 @@ SENSORS = [
     ("cycleCount",             "cycle_count",            None,                         None,                          SensorStateClass.TOTAL_INCREASING, "mdi:battery-sync",           None, None),
     ("usableKwh",              "usable_kwh",             UnitOfEnergy.KILO_WATT_HOUR,  SensorDeviceClass.ENERGY_STORAGE, SensorStateClass.MEASUREMENT, "mdi:battery-heart",          None, None),
     ("remainingKwh",           "remaining_kwh",          UnitOfEnergy.KILO_WATT_HOUR,  SensorDeviceClass.ENERGY_STORAGE, SensorStateClass.MEASUREMENT, "mdi:battery-charging",       None, None),
-    # Max Lade-/Entladestrom (Diagnostic)
+    # Max charge/discharge current (diagnostic)
     ("chargeCurrentLimit",     "charge_current_limit",   UnitOfElectricCurrent.AMPERE, SensorDeviceClass.CURRENT,     SensorStateClass.MEASUREMENT,      "mdi:current-ac",             None, _D),
     ("dischargeCurrentLimit",  "discharge_current_limit",UnitOfElectricCurrent.AMPERE, SensorDeviceClass.CURRENT,     SensorStateClass.MEASUREMENT,      "mdi:current-ac",             None, _D),
-    # Alarm Text + neue Sensoren
+    # Alarm text + new sensors
     ("alarmText",              "alarm_text",             None,                         None,                          None,                              "mdi:alert-circle-outline",   None, _D),
     ("chargeVoltageLimit",     "charge_voltage_limit",   UnitOfElectricPotential.VOLT, SensorDeviceClass.VOLTAGE,     SensorStateClass.MEASUREMENT,      "mdi:battery-arrow-up",       1,    _D),
     ("dischargeVoltageLimit",  "discharge_voltage_limit",UnitOfElectricPotential.VOLT, SensorDeviceClass.VOLTAGE,     SensorStateClass.MEASUREMENT,      "mdi:battery-arrow-down",     1,    _D),
@@ -49,7 +49,7 @@ SENSORS = [
     ("cellVoltageMinModule",   "cell_v_min_module",      None,                         None,                          None,                              "mdi:numeric",                None, _D),
     ("cellVoltageMinCell",     "cell_v_min_cell",        None,                         None,                          None,                              "mdi:numeric",                None, _D),
     ("balancingStatus",        "balancing_status",       None,                         None,                          None,                              "mdi:scale-balance",          None, _D),
-    # Inverter / Hybrid Sensoren (aus getLastRunningDataBySn — nur wenn verfügbar)
+    # Inverter / hybrid sensors (from getLastRunningDataBySn — only when available)
     ("pvPower",            "pv_power",            UnitOfPower.WATT,               SensorDeviceClass.POWER,       SensorStateClass.MEASUREMENT,      "mdi:solar-power",            None, None),
     ("loadPower",          "load_power",           UnitOfPower.WATT,               SensorDeviceClass.POWER,       SensorStateClass.MEASUREMENT,      "mdi:home-lightning-bolt",    None, None),
     ("gridPower",          "grid_power",           UnitOfPower.WATT,               SensorDeviceClass.POWER,       SensorStateClass.MEASUREMENT,      "mdi:transmission-tower",     None, None),
@@ -81,7 +81,7 @@ SENSORS = [
     ("pv1Current",         "pv1_current",          UnitOfElectricCurrent.AMPERE,   SensorDeviceClass.CURRENT,     SensorStateClass.MEASUREMENT,      "mdi:solar-panel",            1,    _D),
     ("pv2Current",         "pv2_current",          UnitOfElectricCurrent.AMPERE,   SensorDeviceClass.CURRENT,     SensorStateClass.MEASUREMENT,      "mdi:solar-panel",            1,    _D),
     ("pv3Current",         "pv3_current",          UnitOfElectricCurrent.AMPERE,   SensorDeviceClass.CURRENT,     SensorStateClass.MEASUREMENT,      "mdi:solar-panel",            1,    _D),
-    # Tower Alarm-Bits (Boolean, Diagnostic) — nur einmal registriert
+    # Tower alarm bits (boolean, diagnostic) — registered only once
     ("alarmSpreadV",           "alarm_spread_v",         None,                         None,                          None,                              "mdi:alert-circle-outline",   None, _D),
     ("alarmSpreadT",           "alarm_spread_t",         None,                         None,                          None,                              "mdi:alert-circle-outline",   None, _D),
     ("alarmInsul",             "alarm_insul",            None,                         None,                          None,                              "mdi:shield-alert",           None, _D),
@@ -89,7 +89,7 @@ SENSORS = [
     ("alarmBms",               "alarm_bms",              None,                         None,                          None,                              "mdi:lan-disconnect",         None, _D),
     ("alarmSys",               "alarm_sys",              None,                         None,                          None,                              "mdi:alert",                  None, _D),
     ("alarmTotal",             "alarm_total",            None,                         None,                          None,                              "mdi:alert",                  None, _D),
-    # JuniorBox / DL5.0C Temperaturen (nur wenn vorhanden)
+    # JuniorBox / DL5.0C temperatures (only when present)
     ("tempMosfet",             "temp_mosfet",            UnitOfTemperature.CELSIUS,    SensorDeviceClass.TEMPERATURE, SensorStateClass.MEASUREMENT,      "mdi:thermometer",            None, None),
     ("tempBmsMax",             "temp_bms_max",           UnitOfTemperature.CELSIUS,    SensorDeviceClass.TEMPERATURE, SensorStateClass.MEASUREMENT,      "mdi:thermometer",            None, None),
     ("tempBmsMin",             "temp_bms_min",           UnitOfTemperature.CELSIUS,    SensorDeviceClass.TEMPERATURE, SensorStateClass.MEASUREMENT,      "mdi:thermometer",            None, None),
@@ -115,7 +115,7 @@ SENSORS = [
     ("bmsSoftwareVersion",       "bms_software_version",       None,                             None,                             None,                              "mdi:chip",                   None, _D),
     ("meterType",                "meter_type",                 None,                             None,                             None,                              "mdi:meter-electric",         None, _D),
     ("meterCommunicationStatus", "meter_communication_status", None,                             None,                             None,                              "mdi:lan-connect",            None, _D),
-    # ── Diagnose ─────────────────────────────────────────────────────────────
+    # ── Diagnostics ──────────────────────────────────────────────────────────
     ("createTime",             "last_update",            None,                         SensorDeviceClass.TIMESTAMP,   None,                              "mdi:clock-outline",          None, _D),
     ("batteryCapacity",        "battery_capacity",       UnitOfEnergy.KILO_WATT_HOUR,  SensorDeviceClass.ENERGY_STORAGE, SensorStateClass.MEASUREMENT, "mdi:battery",                None, _D),
     ("deviceCommunicationStatus", "communication_status", None,                        None,                          None,                              "mdi:wifi",                   None, _D),
@@ -140,21 +140,21 @@ ALWAYS_REGISTER = {
     "bmsCommunicationStatus", "meterType", "meterCommunicationStatus",
 }
 
-# Alarm-Sensoren die nur für bestimmte Schemas implementiert sind.
-# Für alle anderen Schemas werden diese Entities gar nicht registriert
-# → kein dauerhaftes Unavailable mehr.
+# Alarm sensors that are implemented only for certain schemas.
+# For all other schemas these entities are not registered at all
+# → no more permanently unavailable entities.
 _ALARM_SENSOR_KEYS = {
     "alarmSpreadV", "alarmSpreadT", "alarmInsul",
     "alarmAfe", "alarmBms", "alarmSys", "alarmTotal",
 }
 
-# Schemas die Alarm-Sensoren implementieren
+# Schemas that implement the alarm sensors
 _ALARM_SCHEMAS = {
     "tower", "stack100", "powerdepot", "powerbox_pro",
     "powerbox_g2", "junior", "dl5",
 }
 
-# tempMax / tempMin nur für Schemas die sie tatsächlich setzen
+# tempMax / tempMin only for schemas that actually set them
 _TEMP_MAXMIN_KEYS = {"tempMax", "tempMin"}
 _TEMP_MAXMIN_SCHEMAS = {
     "tower", "stack100", "powerdepot", "powerbox_pro",
@@ -167,7 +167,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     available_data = coordinator.data or {}
     schema = available_data.get("_schema", "unknown")
 
-    # Pack-Level Sensoren — schema-basiert filtern
+    # Pack-level sensors — filtered by schema
     async_add_entities([
         DynessSensor(coordinator, entry, key, translation_key,
                      unit, device_class, state_class, icon, precision, entity_category)
@@ -175,27 +175,27 @@ async def async_setup_entry(hass, entry, async_add_entities):
         if (
             key in ALWAYS_REGISTER
             or (
-                # Alarm-Sensoren nur für Schemas die sie implementieren
+                # Alarm sensors only for schemas that implement them
                 key not in _ALARM_SENSOR_KEYS
                 or schema in _ALARM_SCHEMAS
             ) and (
-                # tempMax/tempMin nur für Schemas die sie setzen
+                # tempMax/tempMin only for schemas that set them
                 key not in _TEMP_MAXMIN_KEYS
                 or schema in _TEMP_MAXMIN_SCHEMAS
             ) and available_data.get(key) is not None
         )
     ])
 
-    # Modul-Sensoren — dynamisch bei jedem neuen Modul registrieren
+    # Module sensors — registered dynamically for each new module
     from homeassistant.helpers import entity_registry as er
 
     known_module_ids: set = set()
     _registry_scanned: bool = False
 
-    # Sensoren die beim Tower Pro TP7 auf Modul-Ebene nicht verfügbar sind
+    # Sensors that are not available at module level on the Tower Pro TP7
     _TP7_MODULE_SKIP     = {'soc', 'soh', 'voltage', 'current', 'cycle_count', 'bms_temp', 'has_alarm'}
-    # Stack100 Sub-Module liefern SOC, SOH, Spannung, Strom, Zyklen nur auf BMS-Master-Ebene.
-    # Auf Sub-Modul-Ebene sind diese Werte nie vorhanden → Sensoren gar nicht erst anlegen.
+    # Stack100 sub-modules report SOC, SOH, voltage, current and cycles only at BMS master level.
+    # These values never exist at sub-module level → don't create the sensors at all.
     _STACK100_MODULE_SKIP = {'soc', 'soh', 'voltage', 'current', 'cycle_count', 'bms_temp', 'has_alarm'}
 
     def _add_new_modules() -> None:
@@ -204,17 +204,17 @@ async def async_setup_entry(hass, entry, async_add_entities):
         if not module_data:
             return
 
-        # Beim ersten Aufruf: Registry-Scan.
+        # On the first call: registry scan.
         #
-        # WICHTIG: known_module_ids verhindert doppelte Registrierung innerhalb
-        # einer Session. Nach einem HA-Restart muss async_add_entities jedoch
-        # erneut aufgerufen werden — auch für bereits bekannte Module — damit HA
-        # die Entities mit dem Coordinator verknüpft. HA verhindert echte Duplikate
-        # intern über die unique_id (bestehender Registry-Eintrag wird wiederverwendet).
+        # IMPORTANT: known_module_ids prevents duplicate registration within a
+        # session. After an HA restart, however, async_add_entities must be called
+        # again — also for already known modules — so HA links the entities to
+        # the coordinator. HA prevents real duplicates internally via the
+        # unique_id (the existing registry entry is reused).
         #
-        # Deshalb: beim ersten Scan known_module_ids NICHT mit Registry-IDs befüllen.
-        # Stattdessen alle Module in module_data als "neu" behandeln → instanziieren.
-        # Ab dem zweiten Aufruf verhindert known_module_ids echte Duplikate.
+        # Therefore: do NOT fill known_module_ids with registry IDs on the first scan.
+        # Instead treat every module in module_data as "new" → instantiate.
+        # From the second call on, known_module_ids prevents real duplicates.
         if not _registry_scanned:
             _registry_scanned = True
             _er = er.async_get(hass)
@@ -225,11 +225,11 @@ async def async_setup_entry(hass, entry, async_add_entities):
                 and len(parts[1]) >= 8 and parts[1].isalnum()
             }
             _LOGGER.debug(
-                "Dyness: Registry-Scan: %d Modul(e) bereits bekannt: %s",
-                len(registry_mids), registry_mids or "leer (Neuinstallation)"
+                "Dyness: registry scan: %d module(s) already known: %s",
+                len(registry_mids), registry_mids or "empty (new installation)"
             )
-            # known_module_ids leer lassen → alle Module werden instanziiert
-            # HA verknüpft bestehende Registry-Einträge über unique_id automatisch
+            # Leave known_module_ids empty → all modules are instantiated
+            # HA links existing registry entries automatically via unique_id
 
         new_mids = [mid for mid in module_data if mid not in known_module_ids]
         if not new_mids:
@@ -242,33 +242,33 @@ async def async_setup_entry(hass, entry, async_add_entities):
             is_stack100_mod = mod.get("module_number") is not None and not is_tp7_mod
             for data_key, trans_key, unit, dev_cls, state_cls, icon, precision in MODULE_SENSORS:
                 if is_tp7_mod and data_key in _TP7_MODULE_SKIP:
-                    continue  # TP7: nur Master liefert diese Werte
+                    continue  # TP7: only the master reports these values
                 if is_stack100_mod and data_key in _STACK100_MODULE_SKIP:
-                    continue  # Stack100: BMS-only Werte nur auf Master-Ebene verfügbar
+                    continue  # Stack100: BMS-only values available only at master level
                 new_entities.append(
                     DynessModuleSensor(
                         coordinator, entry, mid, data_key, trans_key,
                         unit, dev_cls, state_cls, icon, precision,
                     )
                 )
-            # Individuelle Zellspannungen — nur für vorhandene Zellen registrieren
-            # Stack100 liefert Zellen 17–30 mit pointValue="0.0" (nicht null).
-            # Daher reicht `is not None` nicht — explizit 0.0 ausschließen.
-            # Für Stack100: Point 11100 = physische Zellanzahl → nur bis dort registrieren.
-            # Für alle anderen Schemas: Wert muss vorhanden und > 0 sein.
+            # Individual cell voltages — register only for cells that exist
+            # Stack100 reports cells 17–30 with pointValue="0.0" (not null).
+            # So `is not None` is not enough — exclude 0.0 explicitly.
+            # For Stack100: point 11100 = physical cell count → register only up to that.
+            # For all other schemas: the value must be present and > 0.
             is_stack100_mod = mod.get("module_number") is not None and not mod.get("is_tp7")
             phys_cells = int(mod.get("cell_count", 30)) if not is_stack100_mod else int(mod.get("cell_count", 16))
             for data_key, trans_key, unit, dev_cls, state_cls, icon, precision in _CELL_SENSORS:
-                # Zellnummer aus data_key extrahieren (z.B. "cell_17" → 17)
+                # Extract the cell number from data_key (e.g. "cell_17" → 17)
                 try:
                     cell_num = int(data_key.split("_")[1])
                 except (IndexError, ValueError):
                     cell_num = 0
                 if is_stack100_mod and cell_num > phys_cells:
-                    continue  # Stack100: Zellen über physische Anzahl überspringen
+                    continue  # Stack100: skip cells beyond the physical count
                 val = mod.get(data_key)
                 if val is None or (isinstance(val, float) and val == 0.0) or val == "0.0":
-                    continue  # Nicht vorhanden oder explizit 0.0 (API-Platzhalter)
+                    continue  # Missing or explicitly 0.0 (API placeholder)
                 new_entities.append(
                     DynessModuleSensor(
                         coordinator, entry, mid, data_key, trans_key,
@@ -279,10 +279,10 @@ async def async_setup_entry(hass, entry, async_add_entities):
         if new_entities:
             async_add_entities(new_entities)
 
-    # Beim ersten Refresh bereits vorhandene Module registrieren
+    # Register modules already present at the first refresh
     _add_new_modules()
 
-    # Listener für spätere Updates
+    # Listener for later updates
     entry.async_on_unload(coordinator.async_add_listener(_add_new_modules))
 
 
@@ -313,7 +313,7 @@ class DynessSensor(CoordinatorEntity, SensorEntity):
         val = (self.coordinator.data or {}).get(self._key)
         if val is None:
             return None
-        # API liefert Zahlenwerte als Strings — für numerische Sensoren konvertieren
+        # The API returns numbers as strings — convert for numeric sensors
         if self._attr_native_unit_of_measurement is not None:
             try:
                 return float(val)
@@ -326,10 +326,10 @@ class DynessSensor(CoordinatorEntity, SensorEntity):
         return self.coordinator.last_update_success and self.native_value is not None
 
 
-# ── Modul-Sensoren (pro Sub-Modul dynamisch registriert) ─────────────────────
+# ── Module sensors (registered dynamically per sub-module) ───────────────────
 # (data_key, translation_key, unit, device_class, state_class, icon, precision)
 
-# Individuelle Zellspannungs-Sensoren (standardmäßig deaktiviert — in HA UI aktivierbar)
+# Individual cell voltage sensors (disabled by default — can be enabled in the HA UI)
 _CELL_SENSORS = [
     (f"cell_{i:02d}", f"module_cell_{i:02d}",
      UnitOfElectricPotential.VOLT, SensorDeviceClass.VOLTAGE,
@@ -337,7 +337,7 @@ _CELL_SENSORS = [
     for i in range(1, 31)
 ]
 
-# MODULE_SENSORS: aggregierte Sensordaten pro Modul (SOC, SOH, Spannung, Temperatur etc.)
+# MODULE_SENSORS: aggregated sensor data per module (SOC, SOH, voltage, temperature etc.)
 MODULE_SENSORS = [
     ("soc",                   "module_soc",           PERCENTAGE,                   SensorDeviceClass.BATTERY,     SensorStateClass.MEASUREMENT,      "mdi:battery-high",           None),
     ("soh",                   "module_soh",           PERCENTAGE,                   SensorDeviceClass.BATTERY,     SensorStateClass.MEASUREMENT,      "mdi:battery-heart",          None),
@@ -355,7 +355,7 @@ MODULE_SENSORS = [
 
 
 class DynessModuleSensor(CoordinatorEntity, SensorEntity):
-    """Sensor für ein einzelnes Sub-Modul."""
+    """Sensor for a single sub-module."""
 
     def __init__(self, coordinator, entry, module_id, data_key,
                  translation_key, unit, device_class, state_class, icon,

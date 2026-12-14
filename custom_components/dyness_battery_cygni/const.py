@@ -19,8 +19,8 @@ PLATFORMS = [
     Platform.BUTTON,
 ]
 
-# Entitäten die in früheren Versionen existierten aber entfernt wurden.
-# Diese werden beim Setup automatisch aus der Entity-Registry gelöscht.
+# Entities that existed in earlier versions but were removed.
+# These are deleted from the entity registry automatically on setup.
 # Settings entities that versions before 2.8.0 also registered on the wrong platform
 # (number.py / time.py filtered by attribute, so each let the other's types through).
 # Those duplicates are removed from the entity registry on setup.
@@ -30,10 +30,10 @@ MISPLATFORMED_ENTITY_KEYS = {
 }
 
 STALE_ENTITY_KEYS = {
-    # v2.0.0: alarmStatus1 / alarmStatus2 ersetzt durch alarmText + Alarm-Bit-Sensoren
+    # v2.0.0: alarmStatus1 / alarmStatus2 replaced by alarmText + alarm-bit sensors
     "alarmStatus1",
     "alarmStatus2",
-    # Veraltete Tower-Alarm-Duplikate (al* ohne alarm*-Präfix)
+    # Obsolete Tower alarm duplicates (al* without the alarm* prefix)
     "alSpreadV",
     "alSpreadT",
     "alInsul",
@@ -42,10 +42,10 @@ STALE_ENTITY_KEYS = {
     "alSys",
 }
 
-# Gültige BMS-Suffixe
+# Valid BMS suffixes
 _BMS_SUFFIXES = ("-BMS", "-BDU")
 
-# ── Schema-Konstanten ─────────────────────────────────────────────────────────
+# ── Schema constants ──────────────────────────────────────────────────────────
 SCHEMA_TOWER        = "tower"
 SCHEMA_STACK100     = "stack100"
 SCHEMA_DL5          = "dl5"
@@ -56,34 +56,34 @@ SCHEMA_JUNIOR       = "junior"
 SCHEMA_CYGNI        = "cygni"
 SCHEMA_UNKNOWN      = "unknown"
 
-# Explizite Model → Schema Mapping
-# Neue Modelle hier eintragen — kein Code-Logik-Anfassen nötig.
-# Prefix-Match greift automatisch für Varianten (z.B. STACK100-12S, Cygni 5.0HS).
+# Explicit model → schema mapping
+# Add new models here — no code logic changes needed.
+# Prefix matching covers variants automatically (e.g. STACK100-12S, Cygni 5.0HS).
 _MODEL_SCHEMA_MAP: dict[str, str] = {
-    # Tower Familie — exakte Namen aus API verifiziert
+    # Tower family — exact names verified from the API
     "TOWER-T14":        SCHEMA_TOWER,
-    "TOWER-T17":        SCHEMA_TOWER,   # modelCode 26, verifiziert via Log (#31)
+    "TOWER-T17":        SCHEMA_TOWER,   # modelCode 26, verified via log (#31)
     "TOWER-PRO-TP7":    SCHEMA_TOWER,   # "Tower Pro TP7"  → TOWER-PRO-TP7
     "TOWER-PRO-TP11":   SCHEMA_TOWER,   # "Tower Pro TP11" → TOWER-PRO-TP11
     "TOWER-PRO-TP15":   SCHEMA_TOWER,   # "Tower Pro TP15" → TOWER-PRO-TP15
-    "TOWER-TP7":        SCHEMA_TOWER,   # Fallback falls API ohne "Pro"
+    "TOWER-TP7":        SCHEMA_TOWER,   # Fallback in case the API omits "Pro"
     "TOWER-TP11":       SCHEMA_TOWER,
     "TOWER-TP15":       SCHEMA_TOWER,
-    # Stack100 Familie
+    # Stack100 family
     "STACK100-8S":      SCHEMA_STACK100,
     "STACK100-10S":     SCHEMA_STACK100,
-    # DL5 Familie
+    # DL5 family
     "DL5.0C":           SCHEMA_DL5,
-    # PowerBox G2 (modelCode 42) — eigenes Schema mit 5-stelligen Points, verifiziert
+    # PowerBox G2 (modelCode 42) — own schema with 5-digit points, verified
     "POWERBOX-G2":      SCHEMA_POWERBOX_G2,
-    # PowerBox Pro / PowerHaus — eigenes Schema, verifiziert via Log
+    # PowerBox Pro / PowerHaus — own schema, verified via log
     "POWERBOX-PRO":     SCHEMA_POWERBOX_PRO,
     "POWERHAUS":        SCHEMA_POWERBOX_PRO,
-    # PowerDepot G2 (modelCode 144) — eigenes Schema
+    # PowerDepot G2 (modelCode 144) — own schema
     "POWERDEPOT-G2":    SCHEMA_POWERDEPOT,
     # Junior Box
     "JUNIOR-BOX":       SCHEMA_JUNIOR,
-    # Cygni Hybrid-Wechselrichter
+    # Cygni hybrid inverter
     "CYGNI":            SCHEMA_CYGNI,
 }
 
@@ -161,6 +161,6 @@ def _to_float(v):
 
 
 def _is_success(result: dict) -> bool:
-    """Prüft ob API-Antwort erfolgreich — akzeptiert code als String oder Integer."""
+    """Check whether an API response succeeded — accepts code as string or integer."""
     code = result.get("code")
     return str(code) in ("0", "200") or code == 0

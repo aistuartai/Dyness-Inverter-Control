@@ -83,7 +83,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    # ── Veraltete Entitäten aus der Entity-Registry entfernen ────────────────
+    # ── Remove stale entities from the entity registry ───────────────────────
     await _async_cleanup_stale_entities(hass, entry)
 
     # Read scan interval from options (set via Configure), fallback to data (set at setup)
@@ -112,11 +112,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _async_cleanup_stale_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Löscht veraltete Entitäten aus der Entity-Registry.
+    """Delete stale entities from the entity registry.
 
-    Prüft alle registrierten Entitäten dieser Integration und entfernt jene,
-    deren unique_id auf einen veralteten Sensor-Key hinweist (STALE_ENTITY_KEYS).
-    Funktioniert sowohl für Pack-Level als auch für Modul-Sensoren.
+    Checks every registered entity of this integration and removes those whose
+    unique_id points to an obsolete sensor key (STALE_ENTITY_KEYS).
+    Works for both pack-level and module sensors.
     """
     from homeassistant.helpers import entity_registry as er
 
@@ -125,8 +125,8 @@ async def _async_cleanup_stale_entities(hass: HomeAssistant, entry: ConfigEntry)
         entity
         for entity in er.async_entries_for_config_entry(entity_registry, entry.entry_id)
         if any(
-            entity.unique_id == f"{entry.entry_id}_{key}"          # Pack-Level
-            or entity.unique_id.endswith(f"_{key}")                 # Modul-Level (entry_id_mid_key)
+            entity.unique_id == f"{entry.entry_id}_{key}"          # pack level
+            or entity.unique_id.endswith(f"_{key}")                 # module level (entry_id_mid_key)
             for key in STALE_ENTITY_KEYS
         )
         or entity.unique_id.removeprefix(f"{entry.entry_id}_")
@@ -134,14 +134,14 @@ async def _async_cleanup_stale_entities(hass: HomeAssistant, entry: ConfigEntry)
     ]
     if stale_entities:
         _LOGGER.info(
-            "Dyness: Bereinige %d veraltete Entität(en): %s",
+            "Dyness: removing %d stale entity(ies): %s",
             len(stale_entities),
             [e.unique_id for e in stale_entities],
         )
         for entity in stale_entities:
             entity_registry.async_remove(entity.entity_id)
     else:
-        _LOGGER.debug("Dyness: Keine veralteten Entitäten gefunden.")
+        _LOGGER.debug("Dyness: no stale entities found.")
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -168,7 +168,7 @@ class DynessDataCoordinator(DataUpdateCoordinator):
         self.device_info   = {}
         self.storage_info  = {}
         self.realtime_data = {}
-        self.module_data: dict[str, dict] = {}  # mid → Sensordaten
+        self.module_data: dict[str, dict] = {}  # mid → sensor data
         self.running_data: dict = {}             # getLastRunningDataBySn
         self.v2_realtime_data: dict = {}         # GetRealTimeDataBySN (v2)
         self.v2_status_data: dict = {}           # GetStatusInfBySN (v2)

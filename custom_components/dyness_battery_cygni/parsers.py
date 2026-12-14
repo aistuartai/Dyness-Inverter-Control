@@ -350,14 +350,14 @@ def flatten_v2(raw: dict) -> dict:
 
 def _parse_stack100(data: dict, rt: dict, src: ParseInput) -> None:
     """Stack100: points straight from the BMS master."""
-    # Stack100 Schema — Points direkt vom BMS Master
+    # Stack100 schema — points straight from the BMS master
     data["packVoltage"] = rt.get("1100") if rt.get("1100") is not None else data.get("packVoltage")
     data["soh"]            = rt.get("1500")
     data["cycleCount"]     = rt.get("1800")
     data["energyChargeTotal"] = rt.get("1900")
 
-    # Kapazität direkt aus BMS — zuverlässiger als station_info × n_modules.
-    # Bleibt korrekt auch nach Modulerweiterungen (z.B. 7 → 13 Module).
+    # Capacity straight from the BMS — more reliable than station_info × n_modules.
+    # Stays correct after module expansions (e.g. 7 → 13 modules).
     stack_remaining = _to_float(rt.get("1600"))
     stack_usable    = _to_float(rt.get("1700"))
     if stack_remaining is not None and stack_remaining > 0:
@@ -366,7 +366,7 @@ def _parse_stack100(data: dict, rt: dict, src: ParseInput) -> None:
         data["usableKwh"]       = stack_usable
         data["batteryCapacity"] = stack_usable  # Point 1700 > station_info
 
-    # Zellspannungen Master-Ebene
+    # Cell voltages, master level
     data["cellVoltageMax"]       = rt.get("2400")
     data["cellVoltageMin"]       = rt.get("2700")
     data["cellVoltageMaxModule"] = rt.get("2500")
@@ -374,11 +374,11 @@ def _parse_stack100(data: dict, rt: dict, src: ParseInput) -> None:
     data["cellVoltageMinModule"] = rt.get("2800")
     data["cellVoltageMinCell"]   = rt.get("2900")
 
-    # Temperaturen
+    # Temperatures
     data["tempMax"] = rt.get("3000")
     data["tempMin"] = rt.get("3300")
 
-    # Strom- und Spannungslimits
+    # Current and voltage limits
     cl = _to_float(rt.get("2000"))
     dl = _to_float(rt.get("2100"))
     if cl is not None and cl > 0:
@@ -391,7 +391,7 @@ def _parse_stack100(data: dict, rt: dict, src: ParseInput) -> None:
     if bal is not None:
         data["balancingStatus"] = str(bal) != "0"
 
-    # Alarm-Bits
+    # Alarm bits
     data["alarmSpreadV"] = str(rt.get("5001", "0")) == "1"
     data["alarmSpreadT"] = str(rt.get("5002", "0")) == "1"
     data["alarmInsul"]   = str(rt.get("5003", "0")) == "1"
@@ -425,8 +425,8 @@ def _parse_junior_dl5(data: dict, rt: dict, src: ParseInput) -> None:
     data["alarmStatus1"]           = rt.get("3200")
     data["alarmStatus2"]           = rt.get("3300")
     data["alarmTotal"]             = rt.get("4100")
-    # Max Lade-/Entladestrom — nur bei Multi-Modul Geräten (DL5.0C etc.)
-    # Junior Box / PowerHaus liefern unzuverlässige Werte (nicht konform mit Datenblatt)
+    # Max charge/discharge current — only on multi-module devices (DL5.0C etc.)
+    # Junior Box / PowerHaus report unreliable values (not matching the datasheet)
     if len(src.module_sns) > 0:
         cl = _to_float(rt.get("3800"))
         dl = _to_float(rt.get("3900"))
@@ -438,18 +438,18 @@ def _parse_junior_dl5(data: dict, rt: dict, src: ParseInput) -> None:
 
 def _parse_powerbox_pro(data: dict, rt: dict, src: ParseInput) -> None:
     """PowerBox Pro / PowerHaus."""
-    # PowerBox Pro / PowerHaus Schema — verifiziert via Log
-    # batteryCapacity aus station/info = Gesamtkapazität direkt
-    # (kein × n_modules — unabhängig von Modulanzahl)
-    # Points verifiziert:
+    # PowerBox Pro / PowerHaus schema — verified via log
+    # batteryCapacity from station/info = total capacity directly
+    # (no × n_modules — independent of module count)
+    # Points verified:
     # 600  = Pack Voltage, 700 = Current, 800 = SOC
     # 1200 = SOH, 1300 = Cell Voltage Max, 1500 = Cell Voltage Min
     # 1800 = Temp Max, 2000 = Temp Min, 2300 = MOSFET Temp
     # 3000 = BMS Temp Max, 3600/3700 = Voltage Limits
     # 3800/3900 = Charge/Discharge Current Limit
-    # 3200–3500 = Alarm-Bits (gleiche Struktur wie Junior/DL5)
-    # 4000 = Ah-Wert (kein Balancing-Flag — nicht nutzen)
-    # 900/1000/1100/1900 = leer oder Modul-Nummern → kein Cycle Count
+    # 3200–3500 = alarm bits (same structure as Junior/DL5)
+    # 4000 = Ah value (not a balancing flag — do not use)
+    # 900/1000/1100/1900 = empty or module numbers → no cycle count
     data["packVoltage"] = rt.get("600") if rt.get("600") is not None else data.get("packVoltage")
     data["soh"]            = rt.get("1200")
     data["cellVoltageMax"] = rt.get("1300")
@@ -476,12 +476,12 @@ def _parse_powerbox_pro(data: dict, rt: dict, src: ParseInput) -> None:
     if dl is not None and dl > 0:
         data["dischargeCurrentLimit"] = dl
 
-    # Alarm-Bits — gleiche Struktur wie Junior/DL5
+    # Alarm bits — same structure as Junior/DL5
     data["alarmStatus1"] = rt.get("3200")
     data["alarmStatus2"] = rt.get("3300")
     data["alarmTotal"]   = rt.get("4100")
 
-    # usableKwh: batteryCapacity (station/info = Gesamtkapazität)
+    # usableKwh: batteryCapacity (station/info = total capacity)
     bc  = _to_float(data.get("batteryCapacity"))
     soc = _to_float(data.get("soc"))
     soh = _to_float(rt.get("1200"))
@@ -493,7 +493,7 @@ def _parse_powerbox_pro(data: dict, rt: dict, src: ParseInput) -> None:
 
 def _parse_tower(data: dict, rt: dict, src: ParseInput) -> None:
     """Tower T14 and Tower Pro TP7/TP11/TP15."""
-    # Tower Schema (Tower T14 + Tower Pro TP7/TP11/TP15)
+    # Tower schema (Tower T14 + Tower Pro TP7/TP11/TP15)
     data["soh"]                   = rt.get("1500")
     data["tempMax"]               = rt.get("3000")
     data["tempMin"]               = rt.get("3300")
@@ -515,21 +515,21 @@ def _apply_tower_bms_kwh(data: dict, rt: dict) -> None:
         value = _to_float(rt.get(point))
         if value is not None and value > 0:
             data[key] = value
-    # Tower Pro TP7: Alarm-Flags (4400-4805, je Flag-Register + Bit-Aufgliederung)
-    # Tower T14: Alarm-Bits direkt (5001-5104)
+    # Tower Pro TP7: alarm flags (4400-4805, per flag register + bit breakdown)
+    # Tower T14: alarm bits directly (5001-5104)
     if rt.get("4400") is not None:
-        # Tower Pro TP7 Alarm-Schema
-        data["alarmSpreadV"] = str(rt.get("4402", "0")) == "1"  # Einzelzellspannung zu hoch - Alarm Stufe 1
-        data["alarmSpreadT"] = str(rt.get("4403", "0")) == "1"  # Ladetemperatur zu hoch - Alarm Stufe 1
-        data["alarmInsul"]   = False  # TP7 hat keinen separaten Isolationsfehler-Bit
+        # Tower Pro TP7 alarm schema
+        data["alarmSpreadV"] = str(rt.get("4402", "0")) == "1"  # Single cell voltage too high - alarm level 1
+        data["alarmSpreadT"] = str(rt.get("4403", "0")) == "1"  # Charge temperature too high - alarm level 1
+        data["alarmInsul"]   = False  # TP7 has no separate insulation fault bit
         data["alarmAfe"]     = False
         data["alarmBms"]     = False
         data["alarmSys"]     = False
-        # Gesamtalarm: irgendein Flag-Register ≠ 0
+        # Total alarm: any flag register ≠ 0
         flags = [rt.get(str(f), "0") for f in [4400, 4500, 4600, 4700, 4800, 4900]]
         data["alarmTotal"] = str(int(any(str(f) != "0" for f in flags)))
     else:
-        # Tower T14 Alarm-Schema (verifiziert)
+        # Tower T14 alarm schema (verified)
         data["alarmSpreadV"]  = str(rt.get("5001", "0")) == "1"
         data["alarmSpreadT"]  = str(rt.get("5002", "0")) == "1"
         data["alarmInsul"]    = str(rt.get("5003", "0")) == "1"
@@ -541,14 +541,14 @@ def _apply_tower_bms_kwh(data: dict, rt: dict) -> None:
 
 def _parse_powerbox_g2(data: dict, rt: dict, src: ParseInput) -> None:
     """PowerBox G2 (modelCode 42)."""
-    # PowerBox G2 Schema (modelCode 42) — verifiziert via Log
-    # Master-Points: 5-stellig (10xxx/12xxx/13xxx/14xxx)
-    # Sub-Modul-Points identisch mit PowerDepot G2
-    # batteryCapacity aus station/info = Gesamtkapazität direkt
+    # PowerBox G2 schema (modelCode 42) — verified via log
+    # Master points: 5 digits (10xxx/12xxx/13xxx/14xxx)
+    # Sub-module points identical to PowerDepot G2
+    # batteryCapacity from station/info = total capacity directly
     data["packVoltage"] = rt.get("13500") if rt.get("13500") is not None else data.get("packVoltage")
     data["cycleCount"]     = rt.get("13900")
 
-    # Temperaturen
+    # Temperatures
     bms_temp = _to_float(rt.get("12400"))
     if bms_temp is not None:
         data["tempBmsMax"] = bms_temp
@@ -561,7 +561,7 @@ def _parse_powerbox_g2(data: dict, rt: dict, src: ParseInput) -> None:
         data["tempMax"] = max(valid_temps)
         data["tempMin"] = min(valid_temps) if len(valid_temps) > 1 else None
 
-    # Zellspannungen aus Sub-Modul-Daten (10300–11800)
+    # Cell voltages from sub-module data (10300–11800)
     cells = []
     for i in range(1, 17):
         v = _to_float(rt.get(str(10200 + i * 100)))
@@ -571,7 +571,7 @@ def _parse_powerbox_g2(data: dict, rt: dict, src: ParseInput) -> None:
         data["cellVoltageMax"] = max(cells)
         data["cellVoltageMin"] = min(cells)
 
-    # Kapazität: station/info = Gesamtkapazität direkt (kein × n_modules)
+    # Capacity: station/info = total capacity directly (no × n_modules)
     bc  = _to_float(data.get("batteryCapacity"))
     soc = _to_float(data.get("soc"))
     soh = _to_float(data.get("soh"))
@@ -604,16 +604,16 @@ def _parse_powerbox_g2(data: dict, rt: dict, src: ParseInput) -> None:
 
 def _parse_powerdepot(data: dict, rt: dict, src: ParseInput) -> None:
     """PowerDepot G2 (modelCode 144)."""
-    # PowerDepot G2 Schema (modelCode 144) — vollständig verifiziert
-    # Point 400 = Modulanzahl direkt vom BMS → robuster als _module_sns
-    # batteryCapacity ZUERST setzen damit usableKwh korrekt rechnet
+    # PowerDepot G2 schema (modelCode 144) — fully verified
+    # Point 400 = module count straight from the BMS → more robust than _module_sns
+    # Set batteryCapacity FIRST so usableKwh is computed correctly
     n_mod_bms = _to_float(rt.get("400"))
     if n_mod_bms is not None and n_mod_bms > 0:
         bc_single = _to_float(src.station_info.get("batteryCapacity"))
         if bc_single is not None:
             data["batteryCapacity"] = round(bc_single * int(n_mod_bms), 3)
     elif data.get("batteryCapacity") is None:
-        # Fallback: _module_sns Anzahl wenn Point 400 leer
+        # Fallback: _module_sns count when point 400 is empty
         bc_single = _to_float(src.station_info.get("batteryCapacity"))
         n_mods = max(len(src.module_sns), 1)
         # Unreachable today: batteryCapacity is only None here when station_info has no capacity.
@@ -651,7 +651,7 @@ def _parse_powerdepot(data: dict, rt: dict, src: ParseInput) -> None:
     if dl is not None and dl > 0:
         data["dischargeCurrentLimit"] = dl
 
-    # Kapazität aus BMS-Modulanzahl
+    # Capacity from the BMS module count
     bc  = _to_float(data.get("batteryCapacity"))
     soc_pd = _to_float(rt.get("800"))
     soh_pd = _to_float(rt.get("1200"))
@@ -673,8 +673,8 @@ def _parse_powerdepot(data: dict, rt: dict, src: ParseInput) -> None:
     if mod_temps:
         data["temp"] = round(sum(mod_temps) / len(mod_temps), 1)
 
-    # workStatus: aus batteryStatus ableiten statt aus storage/list
-    # storage/list zeigt "Fault" obwohl Gerät normal lädt/entlädt
+    # workStatus: derive from batteryStatus instead of storage/list
+    # storage/list shows "Fault" even though the device charges/discharges normally
     battery_status_pd = data.get("batteryStatus")
     if battery_status_pd == "Charging":
         data["workStatus"] = "Charging"
@@ -693,12 +693,12 @@ def _parse_powerdepot(data: dict, rt: dict, src: ParseInput) -> None:
             data["workStatus"] = "Standby"
             _LOGGER.debug(
                 "Dyness PowerDepot G2: workStatus 'Fault' → 'Standby' "
-                "— alle Alarm-Bits sind 0"
+                "— all alarm bits are 0"
             )
 
-    # Alarm-Sensoren — korrekte Point-Mappings (verifiziert)
-    # 3200 = Sammelbyte 1, 3201=Voltage Spread, 3202=MOSFET Temp
-    # 3300 = Sammelbyte 2, 3400=AFE Comm, 3500=System Fault
+    # Alarm sensors — correct point mappings (verified)
+    # 3200 = summary byte 1, 3201=Voltage Spread, 3202=MOSFET Temp
+    # 3300 = summary byte 2, 3400=AFE Comm, 3500=System Fault
     data["alarmStatus"]  = (
         str(rt.get("3200", "0")) != "0"
         or str(rt.get("3300", "0")) != "0"
@@ -718,22 +718,22 @@ def _parse_powerdepot(data: dict, rt: dict, src: ParseInput) -> None:
 
 def _parse_cygni(data: dict, rt: dict, src: ParseInput) -> None:
     """Cygni hybrid inverter (modelCode 192)."""
-    # Cygni 10.0HS-M8 Schema (modelCode 192) — Hybrid-Wechselrichter
-    # Verifiziert via API-Log (Discussion #18)
+    # Cygni 10.0HS-M8 schema (modelCode 192) — hybrid inverter
+    # Verified via API log (Discussion #18)
     #
-    # Besonderheiten:
-    # - Keine Sub-Module (SUB leer)
-    # - INVERTIERTE Polarität: negativ = Laden, positiv = Entladen
-    #   (entgegengesetzt zu allen anderen Dyness-Modellen!)
-    # - getLastRunningDataBySn ist primäre Datenquelle (vollständig)
-    # - getLastPowerDataBySn liefert nur SOC/Power (unvollständig)
-    # - batteryCapacity aus station/info = Gesamtkapazität direkt
+    # Quirks:
+    # - No sub-modules (SUB empty)
+    # - INVERTED polarity: negative = charging, positive = discharging
+    #   (opposite to all other Dyness models!)
+    # - getLastRunningDataBySn is the primary data source (complete)
+    # - getLastPowerDataBySn only returns SOC/power (incomplete)
+    # - batteryCapacity from station/info = total capacity directly
     #   (30.72 kWh = 4 × 7.68 kWh)
     #
-    # Points aus realTime/data:
+    # Points from realTime/data:
     # 170  = Battery Voltage (V)
     # 171  = Battery Current (A)
-    # 172  = Battery Power (W) — invertiert!
+    # 172  = Battery Power (W) — inverted!
     # 173  = Battery Status
     # 2003 = Battery Temperature (°C)
     # 2004 = Charge Current Limit (A)
@@ -756,7 +756,7 @@ def _parse_cygni(data: dict, rt: dict, src: ParseInput) -> None:
     if dl is not None and dl > 0:
         data["dischargeCurrentLimit"] = dl
 
-    # Invertierte Polarität korrigieren
+    # Correct the inverted polarity
     raw_power   = _to_float(rt.get("172"))
     raw_current = _to_float(rt.get("171"))
     if raw_power is not None:
@@ -764,7 +764,7 @@ def _parse_cygni(data: dict, rt: dict, src: ParseInput) -> None:
     if raw_current is not None:
         data["realTimeCurrent"] = raw_current * -1
 
-    # Kapazität: station/info = Gesamtkapazität direkt
+    # Capacity: station/info = total capacity directly
     bc  = _to_float(data.get("batteryCapacity"))
     soc_c = _to_float(rt.get("2010"))
     soh_c = _to_float(rt.get("2011"))
@@ -775,7 +775,7 @@ def _parse_cygni(data: dict, rt: dict, src: ParseInput) -> None:
 
     _LOGGER.debug(
         "Dyness Cygni: packVoltage=%s V, SOC=%s%%, SOH=%s%%, "
-        "power=%s W (invertiert korrigiert), temp=%s°C",
+        "power=%s W (inversion corrected), temp=%s°C",
         data.get("packVoltage"), soc_c, soh_c,
         data.get("realTimePower"), data.get("temp"),
     )
@@ -848,7 +848,7 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
         valid = [d for d in data if d.get("soc") is not None]
         if not valid:
             _LOGGER.warning(
-                "Dyness: Alle %d Datenpunkte haben soc=null (deviceSn=%s)",
+                "Dyness: all %d data points have soc=null (deviceSn=%s)",
                 len(data), src.device_sn
             )
         data = valid[-1] if valid else (data[-1] if data else {})
@@ -862,9 +862,9 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
         else:
             data.pop("createTime", None)
 
-    # ── Statische Felder ──────────────────────────────────────
-    # deviceCommunicationStatus: aus storage/list (bei jedem Update aktuell)
-    # statt device_info (einmalig beim Start — veraltet nach Neuverbindung).
+    # ── Static fields ─────────────────────────────────────────
+    # deviceCommunicationStatus: from storage/list (current on every update)
+    # instead of device_info (once at startup — stale after a reconnect).
     comm_status = src.storage_info.get("deviceCommunicationStatus")
     if comm_status is None:
         comm_status = src.device_info.get("deviceCommunicationStatus")
@@ -872,36 +872,36 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
     data["firmwareVersion"]            = src.device_info.get("firmwareVersion")
     data["workStatus"]                 = src.storage_info.get("workStatus")
 
-    # ── realTime/data Felder ──────────────────────────────────
+    # ── realTime/data fields ──────────────────────────────────
     rt = src.realtime_data
 
-    # Schema-Erkennung via deviceModelName (primär) + Point-Fallback
+    # Schema detection via deviceModelName (primary) + point fallback
     schema = _detect_schema(
         src.device_info.get("deviceModelName", ""), rt
     )
     data["_schema"] = schema
-    _LOGGER.debug("Dyness: Schema erkannt: %s", schema)
+    _LOGGER.debug("Dyness: schema detected: %s", schema)
 
-    # PowerBox G2: firmware aus storage_info (device_info liefert null)
+    # PowerBox G2: firmware from storage_info (device_info returns null)
     if schema == SCHEMA_POWERBOX_G2:
         fw = src.storage_info.get("firmwareVersion")
         if fw:
             data["firmwareVersion"] = fw
 
     # batteryCapacity:
-    # - Stack100 + Tower: direkt aus BMS-Point (1700) — überschreibt station_info.
-    #   station_info kann veraltet sein (z.B. nach Modulerweiterung 7→13 Module).
-    # - DL5 Master/Slave: station_info × n_sub_modules
-    # - Alle anderen: station_info × n_modules
+    # - Stack100 + Tower: straight from BMS point (1700) — overrides station_info.
+    #   station_info can be stale (e.g. after a module expansion 7→13 modules).
+    # - DL5 master/slave: station_info × n_sub_modules
+    # - All others: station_info × n_modules
     bc_single = _to_float(src.station_info.get("batteryCapacity"))
     n_modules = max(len(src.module_sns), 1)
     if schema in (SCHEMA_STACK100, SCHEMA_TOWER):
-        # Wird unten von Point 1700 überschrieben — hier nur Initialwert
+        # Overwritten by point 1700 below — initial value only
         data["batteryCapacity"] = bc_single
     elif bc_single is not None and n_modules > 1:
         data["batteryCapacity"] = round(bc_single * n_modules, 3)
         _LOGGER.debug(
-            "Dyness: batteryCapacity %s × %d Module = %s kWh",
+            "Dyness: batteryCapacity %s × %d modules = %s kWh",
             bc_single, n_modules, data["batteryCapacity"]
         )
     else:
@@ -910,30 +910,30 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
     if parse_schema is not None:
         parse_schema(data, rt, src)
 
-    # ── Temperatur-Logik ─────────────────────────────────────
-    # Wenn tempMax == tempMin → nur tempMax behalten (ein Sensor)
-    # Wenn verschieden → beide behalten (zwei Sensoren)
+    # ── Temperature logic ────────────────────────────────────
+    # If tempMax == tempMin → keep only tempMax (one sensor)
+    # If different → keep both (two sensors)
     t_max = _to_float(data.get("tempMax"))
     t_min = _to_float(data.get("tempMin"))
     if t_max is not None and t_min is not None and t_max == t_min:
-        data.pop("tempMin", None)  # Doppelten Sensor vermeiden
+        data.pop("tempMin", None)  # Avoid a duplicate sensor
 
-    # BMS Temp: gleiche Logik
+    # BMS temp: same logic
     bms_max = _to_float(data.get("tempBmsMax"))
     bms_min = _to_float(data.get("tempBmsMin"))
     if bms_max is not None and bms_min is not None and bms_max == bms_min:
         data.pop("tempBmsMin", None)
 
-    # ── Berechnete Felder ─────────────────────────────────────
+    # ── Calculated fields ─────────────────────────────────────
     vmax = _to_float(data.get("cellVoltageMax"))
     vmin = _to_float(data.get("cellVoltageMin"))
     if vmax is not None and vmin is not None and vmax > 0 and vmin > 0:
         data["cellVoltageDiffMv"] = round((vmax - vmin) * 1000, 1)
 
-    # ── getLastRunningDataBySn Felder ─────────────────────────
+    # ── getLastRunningDataBySn fields ─────────────────────────
     rd = src.running_data
     if rd:
-        # Leistung
+        # Power
         for key, rdkey in [
             ("pvPower",       "pvPower"),
             ("loadPower",     "loadPower"),
@@ -951,7 +951,7 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
         if gp is not None:
             data["gridPower"] = -gp if gp != 0 else 0
 
-        # Energie
+        # Energy
         for key, rdkey in [
             ("pvEnergyToday",    "dayGeneration"),
             ("loadEnergyToday",  "dayElectricity"),
@@ -966,7 +966,7 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
             if v is not None:
                 data[key] = v
 
-        # Temperaturen Inverter
+        # Inverter temperatures
         for key, rdkey in [
             ("tempInternal",  "internalTemperature"),
             ("tempModule",    "moduleTemperature"),
@@ -986,7 +986,7 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
         data["runModel"]           = _RUN_MODE.get(str(rd.get("runModel", "")), rd.get("runModel"))
         data["inverterWorkStatus"] = _INV_STATUS.get(str(rd.get("workStatus", "")), rd.get("workStatus"))
 
-        # Grid Messung
+        # Grid measurements
         for key, rdkey in [
             ("gridVoltage",   "rvoltage"),
             ("gridCurrent",   "rcurrent"),
@@ -1003,7 +1003,7 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
             if v is not None:
                 data[key] = v
 
-        # Charge/Discharge Limit aus running_data (zuverlässiger als Points 3800/3900)
+        # Charge/discharge limit from running_data (more reliable than points 3800/3900)
         cl = _to_float(rd.get("chargingLimitCurrent"))
         dl = _to_float(rd.get("dischargeLimitCurrent"))
         if cl is not None and cl > 0:
@@ -1011,7 +1011,7 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
         if dl is not None and dl > 0:
             data["dischargeCurrentLimit"] = dl
 
-        # Fallback: SOC/Power aus running_data wenn getLastPowerDataBySn nichts liefert
+        # Fallback: SOC/power from running_data when getLastPowerDataBySn returns nothing
         if data.get("soc") is None:
             soc_rd = rd.get("batterySoc")
             if soc_rd is not None:
@@ -1048,7 +1048,7 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
     except (ValueError, TypeError):
         pass
 
-    # ── v2 API Felder ─────────────────────────────────────────
+    # ── v2 API fields ─────────────────────────────────────────
     if src.v2_realtime_data:
         for key, v2key in [
             ("backupLoadPower",          "backupLoadPower"),
@@ -1087,11 +1087,11 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
         if sd.get("powerLimit") is not None:
             data["powerLimitActive"] = _POWER_LIMIT.get(str(sd["powerLimit"]), sd["powerLimit"])
 
-    # ── Alarm-Text Dekodierung ────────────────────────────────
+    # ── Alarm text decoding ───────────────────────────────────
     alarm_texts = [label for pid, label in _ALARM_BITS.items() if str(rt.get(pid, "0")) == "1"]
     data["alarmText"] = ", ".join(alarm_texts) if alarm_texts else "OK"
 
-    # ── stationName als Gerätename ─────────────────────────────
+    # ── stationName as device name ─────────────────────────────
     data["stationName"] = (
         src.device_info.get("stationName")
         or src.storage_info.get("stationName")
@@ -1107,7 +1107,7 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
         if dv is not None and dv > 0:
             data["dischargeVoltageLimit"] = dv
 
-    # ── Cell-Nummer mit Max/Min Spannung ───────────────────────
+    # ── Cell number with max/min voltage ───────────────────────
     if schema in (SCHEMA_JUNIOR, SCHEMA_DL5):
         data["cellVoltageMaxModule"] = rt.get("1401")
         data["cellVoltageMaxCell"]   = rt.get("1402")
@@ -1137,17 +1137,17 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
             if bdd is not None:
                 data["batteryDischargeToday"] = bdd
 
-    # ── Modul-Daten anhängen ──────────────────────────────────
+    # ── Attach module data ────────────────────────────────────
     n_modules = max(len(src.module_sns), 1)
     data["module_data"]  = src.module_data
     data["moduleCount"]  = len(src.module_sns)
 
-    # ── usableKwh / remainingKwh Berechnung ──────────────────
-    # Stack100: bereits via Point 1600/1700 gesetzt → überspringen.
-    # DL5: Strategie 1 (Ah-basiert) deaktiviert — Ah-Werte aus 13600/13800
-    #   repräsentieren nur einen Teilbereich der Kapazität und unterschätzen
-    #   systematisch (z.B. 3.5 kWh statt 10.24 kWh). batteryCapacity × SOC zuverlässiger.
-    # Alle anderen: Strategie 1 (Ah) wenn verfügbar, sonst SOC-Fallback.
+    # ── usableKwh / remainingKwh calculation ─────────────────
+    # Stack100: already set via point 1600/1700 → skip.
+    # DL5: strategy 1 (Ah-based) disabled — Ah values from 13600/13800
+    #   cover only part of the capacity and systematically underestimate
+    #   (e.g. 3.5 kWh instead of 10.24 kWh). batteryCapacity × SOC is more reliable.
+    # All others: strategy 1 (Ah) when available, otherwise SOC fallback.
     if schema not in (SCHEMA_STACK100,):
         try:
             mod_data = data.get("module_data", {})
@@ -1169,7 +1169,7 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
                 data["usableKwh"]    = round(total_usable_kwh, 3)
                 data["remainingKwh"] = round(total_remain_kwh, 3)
                 _LOGGER.debug(
-                    "Dyness: usableKwh=%.3f remainingKwh=%.3f (aus %d Modulen via Ah)",
+                    "Dyness: usableKwh=%.3f remainingKwh=%.3f (from %d modules via Ah)",
                     total_usable_kwh, total_remain_kwh, valid_modules,
                 )
             else:
@@ -1185,7 +1185,7 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
                     data["remainingKwh"] = remaining
                     _LOGGER.debug(
                         "Dyness: usableKwh=%.3f remainingKwh=%.3f "
-                        "(SOC-Fallback: bc=%.3f × soh=%.1f%% × soc=%.1f%%)",
+                        "(SOC fallback: bc=%.3f × soh=%.1f%% × soc=%.1f%%)",
                         usable, remaining, bc, soh_factor * 100, soc,
                     )
         except (ValueError, TypeError):  # pragma: no cover - inputs pass through _to_float
@@ -1221,12 +1221,12 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
 
 
 def parse_module_points(sn: str, mid: str, pts: dict) -> dict:
-    """Parst Sub-Modul Datenpunkte.
+    """Parse sub-module data points.
 
-    Smart Detection:
-    - Stack100:  Point 11000 (Modul-Nr) + 10010 (Sub-SN) → 16 Zellen (11200-12700)
-    - Tower T14: Point 10000 fehlt, Point 11200 vorhanden → 30 Zellen (11200-14100)
-    - DL5.0C:    Point 10000 vorhanden, Point 10300 vorhanden → 16 Zellen (10300-11800)
+    Smart detection:
+    - Stack100:  point 11000 (module no.) + 10010 (sub SN) → 16 cells (11200-12700)
+    - Tower T14: point 10000 missing, point 11200 present → 30 cells (11200-14100)
+    - DL5.0C:    point 10000 present, point 10300 present → 16 cells (10300-11800)
     """
     def g(key): return pts.get(key) if pts.get(key) not in (None, "") else None
 
@@ -1235,18 +1235,18 @@ def parse_module_points(sn: str, mid: str, pts: dict) -> dict:
     is_stack100   = pts.get("10010") is not None and pts.get("11000") is not None
     is_tower      = not has_module_sn and not is_stack100 and pts.get("11200") is not None
     is_dl5        = has_module_sn and not is_stack100 and pts.get("10300") is not None
-    # Tower Pro TP7 Sub-Module haben das gleiche Schema wie Stack100 (10010+11000),
-    # aber 30 Zellen (Point 11100 = 30) statt 16 und andere Temperaturen.
+    # Tower Pro TP7 sub-modules use the same schema as Stack100 (10010+11000),
+    # but 30 cells (point 11100 = 30) instead of 16 and different temperatures.
     cell_count_pt = _to_float(pts.get("11100")) if is_stack100 else None
     is_tp7_module = is_stack100 and cell_count_pt is not None and int(cell_count_pt) == 30
 
     if is_stack100 and not is_tp7_module:
-        # Stack100: physische Zellanzahl aus Point 11100 lesen und speichern.
-        # cell_count wird in sensor.py genutzt um nur vorhandene Zellen zu registrieren.
+        # Stack100: read and store the physical cell count from point 11100.
+        # sensor.py uses cell_count to register only cells that exist.
         phys_cells = int(cell_count_pt) if cell_count_pt is not None else 16
         d["cell_count"] = phys_cells
-        # 16 Zellen, Points 11200-12700 (Schritte 100)
-        # Temperaturen: 14300-14600 (4 Sensoren)
+        # 16 cells, points 11200-12700 (steps of 100)
+        # Temperatures: 14300-14600 (4 sensors)
         cells = []
         for i in range(1, 17):
             pid = str(11100 + i * 100)  # 11200, 11300, ..., 12700
@@ -1254,7 +1254,7 @@ def parse_module_points(sn: str, mid: str, pts: dict) -> dict:
             d[f"cell_{i:02d}"] = v
             if v is not None and v > 0:
                 cells.append(v)
-        # Temperaturen
+        # Temperatures
         temps = [_to_float(pts.get(str(14300 + i * 100))) for i in range(4)]
         temps_valid = [t for t in temps if t is not None and t > 0]
         if temps_valid:
@@ -1263,9 +1263,9 @@ def parse_module_points(sn: str, mid: str, pts: dict) -> dict:
         d["module_number"] = _to_float(pts.get("11000"))
 
     elif is_tp7_module:
-        # Tower Pro TP7 Sub-Module: 30 Zellen, Points 11200-14100 (Schritte 100)
-        # Temperaturen: 14300-15000 (bis zu 8 Sensoren, aktive per Point 14200)
-        # SOC, SOH, Spannung, Strom, Zyklen nur auf Master-Ebene verfügbar — nicht pro Modul
+        # Tower Pro TP7 sub-modules: 30 cells, points 11200-14100 (steps of 100)
+        # Temperatures: 14300-15000 (up to 8 sensors, active count in point 14200)
+        # SOC, SOH, voltage, current, cycles only at master level — not per module
         d["is_tp7"] = True
         cells = []
         for i in range(1, 31):
@@ -1285,7 +1285,7 @@ def parse_module_points(sn: str, mid: str, pts: dict) -> dict:
         d["module_number"] = _to_float(pts.get("11000"))
 
     elif is_tower:
-        # Tower T14: 30 Zellen, Points 11200-14100
+        # Tower T14: 30 cells, points 11200-14100
         d["cell_temp_1"] = _to_float(g("14300"))
         d["cell_temp_2"] = _to_float(g("14400"))
         cells = []
@@ -1297,23 +1297,23 @@ def parse_module_points(sn: str, mid: str, pts: dict) -> dict:
                 cells.append(v)
 
     elif is_dl5:
-        # DL5.0C / PowerBox Pro: 16 Zellen, Points 10300-11800
-        # SOC/SOH nur wenn plausibel (≤ 100%) — PowerBox Pro liefert hier andere Werte
+        # DL5.0C / PowerBox Pro: 16 cells, points 10300-11800
+        # SOC/SOH only when plausible (≤ 100%) — PowerBox Pro reports other values here
         soc_raw = _to_float(g("14000"))
         soh_raw = _to_float(g("14100"))
-        # Point 14000 / 14100 können entweder SOC/SOH in % (≤100)
-        # oder Ah-Kapazitätswerte sein (>100, z.B. 132 Ah, 200 Ah).
-        # Powerbox Pro liefert Ah-Werte → als remain_ah/total_ah speichern.
+        # Points 14000 / 14100 can be either SOC/SOH in % (≤100)
+        # or Ah capacity values (>100, e.g. 132 Ah, 200 Ah).
+        # Powerbox Pro reports Ah values → store as remain_ah/total_ah.
         if soc_raw is not None and soc_raw <= 100:
             d["soc"] = soc_raw
         if soh_raw is not None and soh_raw <= 100:
             d["soh"] = soh_raw
-        # Ah-Kapazität: 14000/14100 bevorzugt (direkte Messung vom BMS),
-        # 13600/13800 als Fallback (alternative Einheit, weniger zuverlässig).
+        # Ah capacity: 14000/14100 preferred (direct measurement from the BMS),
+        # 13600/13800 as fallback (alternative unit, less reliable).
         cap14000 = _to_float(g("14000"))
         cap14100 = _to_float(g("14100"))
         if cap14000 is not None and cap14000 > 100:
-            # Ah-Werte (nicht SOC%) → für kWh-Berechnung verwenden
+            # Ah values (not SOC%) → use for the kWh calculation
             d["remain_ah"] = cap14000
             d["total_ah"]  = cap14100 if cap14100 is not None else None
         else:
@@ -1326,7 +1326,7 @@ def parse_module_points(sn: str, mid: str, pts: dict) -> dict:
         d["cell_temp_2"] = _to_float(g("12600"))
         d["voltage"]     = _to_float(g("13500"))
         d["current"]     = _to_float(g("13400"))
-        # Firmware per Sub-Modul (Point 10100) — PowerBox G2 hat zwei verschiedene Versionen
+        # Firmware per sub-module (point 10100) — PowerBox G2 has two different versions
         fw = pts.get("10100")
         if fw:
             d["firmwareVersion"] = str(fw)

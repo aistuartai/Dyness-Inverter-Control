@@ -1,4 +1,4 @@
-"""Config Flow für Dyness Battery Integration."""
+"""Config flow for the Dyness Battery integration."""
 import asyncio
 
 import voluptuous as vol
@@ -11,7 +11,7 @@ from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, Tex
 from .api import DynessApiClient
 from .const import DOMAIN, CONF_SCAN_INTERVAL_MINUTES, _BMS_SUFFIXES, _is_success
 
-# API Domains je Region
+# API domains per region
 API_REGIONS = {
     "europe": "https://open-api.dyness.com",
     "apac":   "https://apacopen-api.dyness.com",
@@ -19,7 +19,7 @@ API_REGIONS = {
 
 
 async def _fetch_device_list(hass, api_id: str, api_secret: str, api_base: str) -> list:
-    """Gibt alle Geräte auf dem Account zurück."""
+    """Return all devices on the account."""
     client = DynessApiClient(async_get_clientsession(hass), api_id, api_secret, api_base)
     try:
         async with asyncio.timeout(10):
@@ -32,12 +32,12 @@ async def _fetch_device_list(hass, api_id: str, api_secret: str, api_base: str) 
 
 
 def _select_bms_devices(device_list: list) -> list:
-    """Filtert BMS/BDU Geräte — ein Eintrag pro physischem Gerät."""
+    """Filter BMS/BDU devices — one entry per physical device."""
     bms_devices = [
         d for d in device_list
         if str(d.get("deviceSn", "")).endswith(_BMS_SUFFIXES)
     ]
-    # Fallback: alle Geräte wenn kein BMS-Suffix gefunden
+    # Fallback: all devices if no BMS suffix was found
     return bms_devices if bms_devices else device_list
 
 
@@ -54,7 +54,7 @@ STEP_USER_DATA_SCHEMA = vol.Schema({
 
 
 class DynessConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Config Flow für Dyness Battery."""
+    """Config flow for Dyness Battery."""
 
     VERSION = 1
 
@@ -62,7 +62,7 @@ class DynessConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._api_id = None
         self._api_secret = None
         self._api_base = None
-        self._devices = []      # alle gefundenen Geräte
+        self._devices = []      # all devices found
         self._region = "europe"
         self._scan_interval_minutes = "5"
 
@@ -72,7 +72,7 @@ class DynessConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return DynessOptionsFlowHandler()
 
     async def async_step_user(self, user_input=None) -> ConfigFlowResult:
-        """Schritt 1: API-Zugangsdaten + Region."""
+        """Step 1: API credentials + region."""
         errors = {}
 
         if user_input is not None:
@@ -90,10 +90,10 @@ class DynessConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if not self._devices:
                 return await self.async_step_discovery_failed()
             elif len(self._devices) == 1:
-                # Nur ein Gerät → direkt anlegen
+                # Only one device → create the entry directly
                 return await self._create_entry_for_device(self._devices[0])
             else:
-                # Mehrere Geräte → Auswahl anbieten
+                # Several devices → offer a selection
                 return await self.async_step_select_device()
 
         return self.async_show_form(
@@ -108,7 +108,7 @@ class DynessConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_menu(step_id="discovery_failed", menu_options=["user", "manual"])
 
     async def async_step_select_device(self, user_input=None) -> ConfigFlowResult:
-        """Schritt 2: Gerät auswählen (bei mehreren Geräten auf dem Account)."""
+        """Step 2: choose a device (when the account has several)."""
         errors = {}
 
         if user_input is not None:
@@ -120,7 +120,7 @@ class DynessConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 return await self._create_entry_for_device(device)
             errors["base"] = "device_not_found"
 
-        # Auswahl-Liste aufbauen
+        # Build the selection list
         device_options = {
             d["deviceSn"]: (
                 f"{d.get('deviceModelName', 'Dyness')} — "
@@ -145,11 +145,11 @@ class DynessConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def _create_entry_for_device(self, device: dict) -> ConfigFlowResult:
-        """Legt einen Config Entry für ein Gerät an."""
+        """Create a config entry for a device."""
         sn = device.get("deviceSn", "")
         station_name = device.get("stationName") or "Dyness Battery"
 
-        # unique_id = api_id + deviceSN → jedes Gerät separat konfigurierbar
+        # unique_id = api_id + deviceSN → each device configurable separately
         await self.async_set_unique_id(f"{self._api_id}_{sn}")
         self._abort_if_unique_id_configured()
 
@@ -166,7 +166,7 @@ class DynessConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_manual(self, user_input=None) -> ConfigFlowResult:
-        """Fallback: Manuelle SN-Eingabe."""
+        """Fallback: manual SN entry."""
         errors = {}
 
         if user_input is not None:
