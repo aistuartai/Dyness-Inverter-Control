@@ -300,6 +300,11 @@ Notes:
   from background polls until confirmed or discarded with **Sync Settings from Inverter**; every setting also exposes
   `inverter_value`, `in_sync`, and `pending_edit` attributes. Custom weekday combinations set in the Dyness app show
   as **Custom** and pass through unchanged when staging.
+- **Confirm sends exactly what you staged (v2.10.0+).** If a value changes after **Stage** (edited, or synced
+  from the inverter), Confirm refuses with "Changed since Stage" — press Stage again to review the current values.
+  Automations that set values, then Stage, then Confirm are unaffected.
+- **Work mode select (v2.10.0+)** keeps showing the mode you picked until the inverter's read-back confirms it
+  (or 2 minutes pass), instead of briefly flipping back to the old mode.
 - **Discharge groups run at a fixed power.** A TOU *Discharge* group discharges at its set power whatever the
   house is using. To keep grid import near zero in a time window, Peak Control (which follows the load) works better.
 - **Grid power sign.** HA shows grid power positive when importing; the Dyness app shows it positive when exporting.
@@ -315,6 +320,8 @@ Notes:
 - **Oven or other big loads show as export / house load too low** — those circuits are on a non-backup board; see
   [Partial-backup installations](#partial-backup-installations).
 - **Rate-limit (429) warnings** — use a longer polling interval.
+- **"Dyness API unreachable"** — DNS or the connection to the Dyness cloud failed; since 2.10.0 that update stops
+  after the first endpoint instead of retrying every one, and the next poll tries again.
 - **Wrong or missing values** — enable debug logging for the integration (Settings → Devices & Services →
   Dyness Inverter Control → ⋮ → *Enable debug logging*); raw API responses are written to the log. Remove your
   serial numbers before sharing it in an issue.
