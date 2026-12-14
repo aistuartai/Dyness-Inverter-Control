@@ -1,15 +1,17 @@
 """Select entities for Dyness Battery - Cygni Control."""
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .config_entity import PENDING_CONFIRM_TTL
 from .tou_entities import tou_selects
 
 _LOGGER = logging.getLogger(__name__)
@@ -46,7 +48,10 @@ class DynessWorkModeSelect(CoordinatorEntity, SelectEntity):
         super().__init__(coordinator)
         self._entry = entry
         self._attr_unique_id = f"{entry.entry_id}_work_mode_select"
-        self._optimistic_option: str | None = None  # holds pending state until coordinator confirms
+        # Selected mode held until read-back agrees (cloud read-back lags the write).
+        self._pending_option: str | None = None
+        self._pending_since_seq: int = 0
+        self._pending_until: float = 0.0
 
     @property
     def device_info(self):
@@ -70,14 +75,33 @@ class DynessWorkModeSelect(CoordinatorEntity, SelectEntity):
 
     @property
     def current_option(self) -> str | None:
-        # Clear optimistic state once coordinator confirms the change
-        confirmed = self._option_from_coordinator()
-        if self._optimistic_option is not None:
-            if confirmed == self._optimistic_option:
-                self._optimistic_option = None
-            else:
-                return self._optimistic_option
-        return confirmed
+        if self._pending_option is not None:
+            return self._pending_option
+        return self._option_from_coordinator()
+
+    def _readback_seq(self) -> int:
+        return self.coordinator.settings_fetch_seqs.get("v2_work_mode_setting", 0)
+
+    def _release_pending_if_confirmed(self) -> None:
+        if self._pending_option is None:
+            return
+        if self._option_from_coordinator() == self._pending_option:
+            self._pending_option = None
+            return
+        readback_used = ((self.coordinator.data or {}).get("settings_readback") or {}).get("work_mode") is not None
+        seq = self._readback_seq()
+        fresh = seq > self._pending_since_seq or not readback_used
+        if not fresh:
+            return  # nothing newer than the (possibly stale) data at write time
+        if asyncio.get_running_loop().time() >= self._pending_until:
+            self._pending_option = None  # read-back still disagrees after the TTL: show the inverter's value
+        else:
+            self._pending_since_seq = seq  # consumed a stale fetch; wait for a newer one
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._release_pending_if_confirmed()
+        super()._handle_coordinator_update()
 
     async def async_select_option(self, option: str) -> None:
         """Called when the user picks a new option in the UI."""
@@ -87,21 +111,19 @@ class DynessWorkModeSelect(CoordinatorEntity, SelectEntity):
         api_value = WORK_MODE_OPTIONS[option]
         _LOGGER.debug("DynessWorkModeSelect: selecting '%s' (api value '%s')", option, api_value)
 
-        # Optimistically update the UI immediately
-        self._optimistic_option = option
+        self._pending_option = option
+        self._pending_since_seq = self._readback_seq()
+        self._pending_until = asyncio.get_running_loop().time() + PENDING_CONFIRM_TTL
         self.async_write_ha_state()
 
         try:
             await self.coordinator.async_set_work_mode(api_value)
         except HomeAssistantError:
-            # Revert optimistic state on failure
-            self._optimistic_option = None
+            self._pending_option = None
             self.async_write_ha_state()
             raise
         except Exception as err:
-            self._optimistic_option = None
+            self._pending_option = None
             self.async_write_ha_state()
             _LOGGER.error("DynessWorkModeSelect: unexpected error: %s", err, exc_info=True)
             raise HomeAssistantError(f"Failed to set work mode: {err}") from err
-        self._optimistic_option = None
-        self.async_write_ha_state()

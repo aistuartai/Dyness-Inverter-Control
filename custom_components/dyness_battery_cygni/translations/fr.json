@@ -382,7 +382,8 @@
         "data": {
           "api_id": "API ID",
           "api_secret": "API Secret",
-          "region": "Région"
+          "region": "Région",
+          "scan_interval_minutes": "Intervalle d'interrogation (minutes)"
         }
       },
       "select_device": {
@@ -402,11 +403,29 @@
           "device_sn": "N° de série batterie (ex. R07ABCDEF123456-BMS)",
           "dongle_sn": "N° de série dongle (optionnel)"
         }
+      },
+      "discovery_failed": {
+        "title": "Appareil introuvable",
+        "description": "Aucun appareil Dyness n'a été trouvé avec ces identifiants. L'API ID / le secret ou la région sont incorrects, ou le compte n'a pas encore d'appareil.",
+        "menu_options": {
+          "user": "Réessayer avec d'autres identifiants",
+          "manual": "Saisir les numéros de série manuellement"
+        }
       }
     },
     "error": {
-      "discovery_failed": "Impossible de détecter l'appareil automatiquement. Veuillez utiliser la configuration manuelle.",
       "device_not_found": "Appareil sélectionné introuvable. Veuillez réessayer."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Dyness Inverter Control - Options d'interrogation",
+        "description": "Définissez l'intervalle d'interrogation. Avec 1 module, 2-3 minutes suffisent. À partir de 3 modules, l'intervalle est augmenté automatiquement pour respecter les limites de l'API.",
+        "data": {
+          "scan_interval_minutes": "Intervalle d'interrogation (minutes)"
+        }
+      }
     }
   }
 }

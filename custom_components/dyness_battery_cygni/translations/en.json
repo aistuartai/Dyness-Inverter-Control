@@ -432,83 +432,221 @@
       "work_mode_select": {
         "name": "Work Mode"
       },
-      "tou_g1_mode": { "name": "TOU Group 1 Mode" },
-      "tou_g2_mode": { "name": "TOU Group 2 Mode" },
-      "tou_g3_mode": { "name": "TOU Group 3 Mode" },
-      "tou_g4_mode": { "name": "TOU Group 4 Mode" },
-      "tou_g1_days": { "name": "TOU Group 1 Days" },
-      "tou_g2_days": { "name": "TOU Group 2 Days" },
-      "tou_g3_days": { "name": "TOU Group 3 Days" },
-      "tou_g4_days": { "name": "TOU Group 4 Days" }
+      "tou_g1_mode": {
+        "name": "TOU Group 1 Mode"
+      },
+      "tou_g2_mode": {
+        "name": "TOU Group 2 Mode"
+      },
+      "tou_g3_mode": {
+        "name": "TOU Group 3 Mode"
+      },
+      "tou_g4_mode": {
+        "name": "TOU Group 4 Mode"
+      },
+      "tou_g1_days": {
+        "name": "TOU Group 1 Days"
+      },
+      "tou_g2_days": {
+        "name": "TOU Group 2 Days"
+      },
+      "tou_g3_days": {
+        "name": "TOU Group 3 Days"
+      },
+      "tou_g4_days": {
+        "name": "TOU Group 4 Days"
+      }
     },
     "switch": {
-      "peak_supported":             { "name": "Peak Control Supported" },
-      "peak_enabled":               { "name": "Peak Control Enabled" },
-      "load_supported":             { "name": "Load Control Supported" },
-      "load_switch":                { "name": "Load Switch" },
-      "load_force_off_grid_only":   { "name": "Force Close Off-Grid Only" },
-      "load_always_close_on_grid":  { "name": "Always Close On Grid" },
-      "generator_connected":        { "name": "Generator Connected" },
-      "tou_g1_enabled":       { "name": "TOU Group 1 Enabled" },
-      "tou_g2_enabled":       { "name": "TOU Group 2 Enabled" },
-      "tou_g3_enabled":       { "name": "TOU Group 3 Enabled" },
-      "tou_g4_enabled":       { "name": "TOU Group 4 Enabled" },
-      "tou_g1_dod_enabled":   { "name": "TOU Group 1 DOD Limit" },
-      "tou_g2_dod_enabled":   { "name": "TOU Group 2 DOD Limit" },
-      "tou_g3_dod_enabled":   { "name": "TOU Group 3 DOD Limit" },
-      "tou_g4_dod_enabled":   { "name": "TOU Group 4 DOD Limit" },
-      "tou_g1_soc_max_enabled": { "name": "TOU Group 1 Max SOC Limit" },
-      "tou_g2_soc_max_enabled": { "name": "TOU Group 2 Max SOC Limit" },
-      "tou_g3_soc_max_enabled": { "name": "TOU Group 3 Max SOC Limit" },
-      "tou_g4_soc_max_enabled": { "name": "TOU Group 4 Max SOC Limit" }
+      "peak_supported": {
+        "name": "Peak Control Supported"
+      },
+      "peak_enabled": {
+        "name": "Peak Control Enabled"
+      },
+      "load_supported": {
+        "name": "Load Control Supported"
+      },
+      "load_switch": {
+        "name": "Load Switch"
+      },
+      "load_force_off_grid_only": {
+        "name": "Force Close Off-Grid Only"
+      },
+      "load_always_close_on_grid": {
+        "name": "Always Close On Grid"
+      },
+      "generator_connected": {
+        "name": "Generator Connected"
+      },
+      "tou_g1_enabled": {
+        "name": "TOU Group 1 Enabled"
+      },
+      "tou_g2_enabled": {
+        "name": "TOU Group 2 Enabled"
+      },
+      "tou_g3_enabled": {
+        "name": "TOU Group 3 Enabled"
+      },
+      "tou_g4_enabled": {
+        "name": "TOU Group 4 Enabled"
+      },
+      "tou_g1_dod_enabled": {
+        "name": "TOU Group 1 DOD Limit"
+      },
+      "tou_g2_dod_enabled": {
+        "name": "TOU Group 2 DOD Limit"
+      },
+      "tou_g3_dod_enabled": {
+        "name": "TOU Group 3 DOD Limit"
+      },
+      "tou_g4_dod_enabled": {
+        "name": "TOU Group 4 DOD Limit"
+      },
+      "tou_g1_soc_max_enabled": {
+        "name": "TOU Group 1 Max SOC Limit"
+      },
+      "tou_g2_soc_max_enabled": {
+        "name": "TOU Group 2 Max SOC Limit"
+      },
+      "tou_g3_soc_max_enabled": {
+        "name": "TOU Group 3 Max SOC Limit"
+      },
+      "tou_g4_soc_max_enabled": {
+        "name": "TOU Group 4 Max SOC Limit"
+      }
     },
     "time": {
-      "peak_start":             { "name": "Peak Control Start" },
-      "peak_end":               { "name": "Peak Control End" },
-      "load_force_close_start": { "name": "Force Close Start" },
-      "load_force_close_end":   { "name": "Force Close End" },
-      "tou_g1_start": { "name": "TOU Group 1 Start" },
-      "tou_g2_start": { "name": "TOU Group 2 Start" },
-      "tou_g3_start": { "name": "TOU Group 3 Start" },
-      "tou_g4_start": { "name": "TOU Group 4 Start" },
-      "tou_g1_end":   { "name": "TOU Group 1 End" },
-      "tou_g2_end":   { "name": "TOU Group 2 End" },
-      "tou_g3_end":   { "name": "TOU Group 3 End" },
-      "tou_g4_end":   { "name": "TOU Group 4 End" }
+      "peak_start": {
+        "name": "Peak Control Start"
+      },
+      "peak_end": {
+        "name": "Peak Control End"
+      },
+      "load_force_close_start": {
+        "name": "Force Close Start"
+      },
+      "load_force_close_end": {
+        "name": "Force Close End"
+      },
+      "tou_g1_start": {
+        "name": "TOU Group 1 Start"
+      },
+      "tou_g2_start": {
+        "name": "TOU Group 2 Start"
+      },
+      "tou_g3_start": {
+        "name": "TOU Group 3 Start"
+      },
+      "tou_g4_start": {
+        "name": "TOU Group 4 Start"
+      },
+      "tou_g1_end": {
+        "name": "TOU Group 1 End"
+      },
+      "tou_g2_end": {
+        "name": "TOU Group 2 End"
+      },
+      "tou_g3_end": {
+        "name": "TOU Group 3 End"
+      },
+      "tou_g4_end": {
+        "name": "TOU Group 4 End"
+      }
     },
     "number": {
-      "battery_on_grid_dod":           { "name": "On-Grid Discharge Depth" },
-      "battery_off_grid_dod":          { "name": "Off-Grid Discharge Depth" },
-      "battery_charge_limit":          { "name": "On-Grid Charge Limit" },
-      "battery_off_grid_charge_limit": { "name": "Off-Grid Charge Limit" },
-      "peak_trigger_soc":              { "name": "Peak Control Trigger SOC" },
-      "peak_power":                    { "name": "Peak Control Power Limit" },
-      "load_relay_close_soc":          { "name": "Relay Close SOC" },
-      "load_relay_open_soc":           { "name": "Relay Open SOC" },
-      "load_pv_threshold":             { "name": "PV Power Threshold" },
-      "tou_g1_power":   { "name": "TOU Group 1 Power" },
-      "tou_g2_power":   { "name": "TOU Group 2 Power" },
-      "tou_g3_power":   { "name": "TOU Group 3 Power" },
-      "tou_g4_power":   { "name": "TOU Group 4 Power" },
-      "tou_g1_dod":     { "name": "TOU Group 1 Depth of Discharge" },
-      "tou_g2_dod":     { "name": "TOU Group 2 Depth of Discharge" },
-      "tou_g3_dod":     { "name": "TOU Group 3 Depth of Discharge" },
-      "tou_g4_dod":     { "name": "TOU Group 4 Depth of Discharge" },
-      "tou_g1_soc_max": { "name": "TOU Group 1 Max Charge SOC" },
-      "tou_g2_soc_max": { "name": "TOU Group 2 Max Charge SOC" },
-      "tou_g3_soc_max": { "name": "TOU Group 3 Max Charge SOC" },
-      "tou_g4_soc_max": { "name": "TOU Group 4 Max Charge SOC" }
+      "battery_on_grid_dod": {
+        "name": "On-Grid Discharge Depth"
+      },
+      "battery_off_grid_dod": {
+        "name": "Off-Grid Discharge Depth"
+      },
+      "battery_charge_limit": {
+        "name": "On-Grid Charge Limit"
+      },
+      "battery_off_grid_charge_limit": {
+        "name": "Off-Grid Charge Limit"
+      },
+      "peak_trigger_soc": {
+        "name": "Peak Control Trigger SOC"
+      },
+      "peak_power": {
+        "name": "Peak Control Power Limit"
+      },
+      "load_relay_close_soc": {
+        "name": "Relay Close SOC"
+      },
+      "load_relay_open_soc": {
+        "name": "Relay Open SOC"
+      },
+      "load_pv_threshold": {
+        "name": "PV Power Threshold"
+      },
+      "tou_g1_power": {
+        "name": "TOU Group 1 Power"
+      },
+      "tou_g2_power": {
+        "name": "TOU Group 2 Power"
+      },
+      "tou_g3_power": {
+        "name": "TOU Group 3 Power"
+      },
+      "tou_g4_power": {
+        "name": "TOU Group 4 Power"
+      },
+      "tou_g1_dod": {
+        "name": "TOU Group 1 Depth of Discharge"
+      },
+      "tou_g2_dod": {
+        "name": "TOU Group 2 Depth of Discharge"
+      },
+      "tou_g3_dod": {
+        "name": "TOU Group 3 Depth of Discharge"
+      },
+      "tou_g4_dod": {
+        "name": "TOU Group 4 Depth of Discharge"
+      },
+      "tou_g1_soc_max": {
+        "name": "TOU Group 1 Max Charge SOC"
+      },
+      "tou_g2_soc_max": {
+        "name": "TOU Group 2 Max Charge SOC"
+      },
+      "tou_g3_soc_max": {
+        "name": "TOU Group 3 Max Charge SOC"
+      },
+      "tou_g4_soc_max": {
+        "name": "TOU Group 4 Max Charge SOC"
+      }
     },
     "button": {
-      "tou_stage_button":     { "name": "Stage TOU Changes" },
-      "tou_confirm_button":   { "name": "Confirm & Apply TOU" },
-      "battery_stage_button": { "name": "Stage Battery Settings" },
-      "battery_confirm_button": { "name": "Confirm & Apply Battery Settings" },
-      "peak_stage_button":    { "name": "Stage Peak Control" },
-      "peak_confirm_button":  { "name": "Confirm & Apply Peak Control" },
-      "load_stage_button":    { "name": "Stage Load Control" },
-      "load_confirm_button":  { "name": "Confirm & Apply Load Control" },
-      "sync_settings_button": { "name": "Sync Settings from Inverter" }
+      "tou_stage_button": {
+        "name": "Stage TOU Changes"
+      },
+      "tou_confirm_button": {
+        "name": "Confirm & Apply TOU"
+      },
+      "battery_stage_button": {
+        "name": "Stage Battery Settings"
+      },
+      "battery_confirm_button": {
+        "name": "Confirm & Apply Battery Settings"
+      },
+      "peak_stage_button": {
+        "name": "Stage Peak Control"
+      },
+      "peak_confirm_button": {
+        "name": "Confirm & Apply Peak Control"
+      },
+      "load_stage_button": {
+        "name": "Stage Load Control"
+      },
+      "load_confirm_button": {
+        "name": "Confirm & Apply Load Control"
+      },
+      "sync_settings_button": {
+        "name": "Sync Settings from Inverter"
+      }
     }
   },
   "config": {
@@ -526,7 +664,8 @@
         "data": {
           "api_id": "API ID",
           "api_secret": "API Secret",
-          "region": "Region"
+          "region": "Region",
+          "scan_interval_minutes": "Polling Interval (minutes)"
         }
       },
       "manual": {
@@ -539,11 +678,29 @@
           "device_sn": "Battery SN (e.g. R07ABCDEF123456-BMS)",
           "dongle_sn": "Dongle SN (optional)"
         }
+      },
+      "discovery_failed": {
+        "title": "Device not found",
+        "description": "No Dyness device was found with these credentials. Either the API ID / secret or region is wrong, or the account has no devices yet.",
+        "menu_options": {
+          "user": "Try again with different credentials",
+          "manual": "Enter the serial numbers manually"
+        }
       }
     },
     "error": {
-      "discovery_failed": "Could not discover device automatically. Please use manual setup.",
       "device_not_found": "Selected device not found. Please try again."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Dyness Inverter Control - Polling Options",
+        "description": "Set the polling interval. With 1 battery module, 2-3 minutes is safe. With 3+ modules the interval will be raised automatically to avoid API rate limits.",
+        "data": {
+          "scan_interval_minutes": "Polling Interval (minutes)"
+        }
+      }
     }
   }
 }

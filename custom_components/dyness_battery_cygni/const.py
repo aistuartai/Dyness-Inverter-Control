@@ -88,32 +88,49 @@ _MODEL_SCHEMA_MAP: dict[str, str] = {
 }
 
 
-def _detect_schema(device_model_name: str, rt: dict) -> str:
-    """Schema-Erkennung: primär via deviceModelName, Fallback via Points.
+# Longest first, so "POWERBOX-PRO-…" matches POWERBOX-PRO before the POWERBOX family.
+_MODEL_KEYS_BY_LENGTH = sorted(_MODEL_SCHEMA_MAP, key=len, reverse=True)
+_logged_models: set[str] = set()  # schema detection runs every poll; log each model once
 
-    Neue Geräte werden ausschließlich in _MODEL_SCHEMA_MAP eingetragen.
-    Der Point-Fallback bleibt als Sicherheitsnetz für noch unbekannte Modelle.
+
+def _log_once(model: str, level: int, msg: str, *args) -> None:
+    if model not in _logged_models:
+        _logged_models.add(model)
+        _LOGGER.log(level, msg, *args)
+
+
+def _detect_schema(device_model_name: str, rt: dict) -> str:
+    """Schema detection: by deviceModelName, falling back to realTime points.
+
+    New devices only need an entry in _MODEL_SCHEMA_MAP. The point heuristic stays
+    as a safety net for unknown models.
     """
     model = (device_model_name or "").upper().replace(" ", "-")
 
-    # Exakter Match
     if model in _MODEL_SCHEMA_MAP:
         return _MODEL_SCHEMA_MAP[model]
 
-    # Prefix-Match für Varianten (z.B. STACK100-12S, Cygni 10.0HS)
+    # Known model plus a suffix (e.g. "Cygni 10.0HS-M8" → CYGNI): longest key wins.
+    for key in _MODEL_KEYS_BY_LENGTH:
+        if model.startswith(key):
+            return _MODEL_SCHEMA_MAP[key]
+
+    # Same family, unknown variant (e.g. STACK100-12S → STACK100-8S's schema).
     for key, schema in _MODEL_SCHEMA_MAP.items():
         prefix = key.split("-")[0]
         if model.startswith(prefix):
-            _LOGGER.info(
-                "Dyness: Unbekannte Modell-Variante '%s' → Schema '%s' per Prefix-Match ('%s')",
+            _log_once(
+                model, logging.INFO,
+                "Dyness: unknown model variant '%s', using schema '%s' (family '%s')",
                 model, schema, prefix,
             )
             return schema
 
-    # Fallback: Point-Heuristik (letzter Ausweg für komplett unbekannte Modelle)
-    _LOGGER.warning(
-        "Dyness: Unbekanntes Modell '%s' — Schema-Erkennung via Points (Fallback). "
-        "Bitte ein Issue mit Log-Datei erstellen.",
+    # Fallback: point heuristic (last resort for completely unknown models)
+    _log_once(
+        model, logging.WARNING,
+        "Dyness: unknown model '%s', detecting schema from data points. "
+        "Please open an issue with a log file.",
         model,
     )
     if "1400" in rt and ("2400" in rt or "2700" in rt):

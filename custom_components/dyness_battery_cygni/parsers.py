@@ -501,18 +501,20 @@ def _parse_tower(data: dict, rt: dict, src: ParseInput) -> None:
     data["cellVoltageMin"]         = rt.get("2700")
     data["cycleCount"]             = rt.get("1800")
     data["energyChargeTotal"]      = rt.get("1900")
-    # Point 1600 = Verbleibende Kapazität kWh (direkt vom Tower/TP7-BMS)
-    tower_remaining = _to_float(rt.get("1600"))
-    if tower_remaining is not None and tower_remaining > 0:
-        data["remainingKwh"] = tower_remaining
-    # Point 1700 = Nutzbare (Nenn-)Kapazität kWh (Tower Pro TP7)
-    # Überschreibt batteryCapacity aus station/info falls vorhanden
+    # Point 1700 = usable (nominal) capacity kWh (Tower Pro TP7); fills a missing
+    # batteryCapacity. remainingKwh/usableKwh themselves are applied by
+    # _apply_tower_bms_kwh after the generic estimate, so the BMS values win.
     tower_usable = _to_float(rt.get("1700"))
-    if tower_usable is not None and tower_usable > 0:
-        data["usableKwh"] = tower_usable
-        # batteryCapacity angleichen falls abweichend
-        if data.get("batteryCapacity") is None:
-            data["batteryCapacity"] = tower_usable
+    if tower_usable is not None and tower_usable > 0 and data.get("batteryCapacity") is None:
+        data["batteryCapacity"] = tower_usable
+
+
+def _apply_tower_bms_kwh(data: dict, rt: dict) -> None:
+    """Tower BMS reports energy directly: 1600 = remaining kWh, 1700 = usable kWh."""
+    for key, point in (("remainingKwh", "1600"), ("usableKwh", "1700")):
+        value = _to_float(rt.get(point))
+        if value is not None and value > 0:
+            data[key] = value
     # Tower Pro TP7: Alarm-Flags (4400-4805, je Flag-Register + Bit-Aufgliederung)
     # Tower T14: Alarm-Bits direkt (5001-5104)
     if rt.get("4400") is not None:
@@ -658,24 +660,15 @@ def _parse_powerdepot(data: dict, rt: dict, src: ParseInput) -> None:
         data["usableKwh"]    = round(bc * soh_factor, 3)
         data["remainingKwh"] = round(bc * soh_factor * soc_pd / 100, 3)
 
-    # cycleCount aus Sub-Modul-Daten aggregieren (Point 13900)
-    # kein Master-Point verfügbar → Mittelwert über alle Module
-    # NOTE: real module dicts (parse_module_points) use "cycle_count" and carry no "temp",
-    # and module_data is only added to data later in build_data, so on live polls these
-    # two blocks never fire. Kept as-is pending a PowerDepot fix.
-    mod_cycles = [
-        _to_float(m.get("cycleCount"))
-        for m in (data.get("module_data") or {}).values()
-        if m.get("cycleCount") is not None
-    ]
+    # No master points for cycle count or temperature: average the sub-modules
+    # (parse_module_points: cycle_count = point 13900, cell_temp_1/2 = 12500/12600).
+    modules = list(src.module_data.values())
+    mod_cycles = [c for m in modules if (c := _to_float(m.get("cycle_count"))) is not None]
     if mod_cycles:
         data["cycleCount"] = round(sum(mod_cycles) / len(mod_cycles), 0)
-
-    # temp (Durchschnitt) aus Sub-Modul-Daten
     mod_temps = [
-        _to_float(m.get("temp"))
-        for m in (data.get("module_data") or {}).values()
-        if m.get("temp") is not None
+        t for m in modules for key in ("cell_temp_1", "cell_temp_2")
+        if (t := _to_float(m.get(key))) is not None
     ]
     if mod_temps:
         data["temp"] = round(sum(mod_temps) / len(mod_temps), 1)
@@ -1197,6 +1190,9 @@ def build_data(src: ParseInput, data: dict | list) -> tuple[dict, list[str]]:
                     )
         except (ValueError, TypeError):  # pragma: no cover - inputs pass through _to_float
             pass
+    if schema == SCHEMA_TOWER:
+        # Measured by the BMS; must not be replaced by the Ah / SOC estimate above.
+        _apply_tower_bms_kwh(data, rt)
     if (
         src.v2_work_mode_setting
         or src.v2_battery_setting

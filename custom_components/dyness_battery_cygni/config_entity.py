@@ -41,6 +41,13 @@ def parse_hhmm(value: str) -> dt_time:
     return dt_time(*map(int, value.split(":")))
 
 
+def _same_value(current, staged) -> bool:
+    """Stage stores numbers as int, so compare numbers at that precision."""
+    if isinstance(current, float) and isinstance(staged, (int, float)) and not isinstance(staged, bool):
+        return int(current) == int(staged)
+    return current == staged
+
+
 # ── Read-back + dirty-edit mixin ──────────────────────────────────────────────
 
 class _ReadbackMixin:
@@ -418,11 +425,27 @@ class ConfirmButton(ConfigButton):
         if not staged:
             raise HomeAssistantError(self._not_staged_message)
         refs = self._refs()
+        pairs = [
+            (entity, expected)
+            for ref_key, expected in self._expected(staged)
+            if expected is not None and (entity := refs.get(ref_key)) is not None
+        ]
+        # Stage took a snapshot; anything edited (or auto-synced) since would be silently
+        # overwritten by the snapshot, so make the user review it again instead.
+        changed = [
+            entity.name or entity.entity_id
+            for entity, expected in pairs
+            if not _same_value(entity._current_local_value(), expected)
+        ]
+        if changed:
+            raise HomeAssistantError(
+                f"Changed since Stage: {', '.join(map(str, changed))}. "
+                "Press Stage again to review the current values before confirming."
+            )
         touched = []
-        for ref_key, expected in self._expected(staged):
-            if expected is not None and (entity := refs.get(ref_key)) is not None:
-                entity.mark_confirmed(expected)
-                touched.append(entity)
+        for entity, expected in pairs:
+            entity.mark_confirmed(expected)
+            touched.append(entity)
         try:
             await self._send(staged)
         except Exception:

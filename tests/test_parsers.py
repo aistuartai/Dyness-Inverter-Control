@@ -192,11 +192,36 @@ def test_powerdepot_capacity_falls_back_to_module_count() -> None:
 
 
 def test_powerdepot_aggregates_module_cycles_and_temps() -> None:
-    data = {"soc": "50", "module_data": {"M1": {"cycleCount": 10, "temp": 20}, "M2": {"cycleCount": 20, "temp": 30}}}
-    out, _ = build_data(_src("PowerDepot G2"), data)
-    # module_data from the power payload is replaced by the coordinator's module data afterwards,
-    # but the PowerDepot block reads it first.
-    assert (out["cycleCount"], out["temp"]) == (15.0, 25.0)
+    # Keys as produced by parse_module_points for real sub-modules.
+    mods = {
+        "M1": {"cycle_count": 10.0, "cell_temp_1": 20.0, "cell_temp_2": 22.0},
+        "M2": {"cycle_count": 20.0, "cell_temp_1": 28.0, "cell_temp_2": None},
+    }
+    out, _ = build_data(_src("PowerDepot G2", module_sns=["M1", "M2"], module_data=mods), {"soc": "50"})
+    assert (out["cycleCount"], out["temp"]) == (15.0, 23.3)
+
+
+def test_tower_keeps_bms_reported_energy() -> None:
+    """Points 1600/1700 are measured by the Tower BMS; the SOC estimate must not replace them."""
+    rt = {"800": "50", "1500": "100", "1600": "6.2", "1700": "13.8"}
+    src = _src("TOWER-T14", realtime_data=rt, station_info={"batteryCapacity": "14"})
+    data, _ = build_data(src, {"soc": "50"})
+    assert (data["remainingKwh"], data["usableKwh"]) == (6.2, 13.8)
+
+
+def test_model_variant_matches_longest_known_key(caplog) -> None:
+    from custom_components.dyness_battery_cygni.const import (
+        SCHEMA_CYGNI, SCHEMA_POWERBOX_PRO, _detect_schema, _logged_models,
+    )
+    _logged_models.clear()
+    assert _detect_schema("PowerBox Pro 10", {}) == SCHEMA_POWERBOX_PRO
+    with caplog.at_level("INFO"):
+        for _ in range(3):
+            assert _detect_schema("Cygni 10.0HS-M8", {}) == SCHEMA_CYGNI   # known model + suffix: silent
+            _detect_schema("STACK100-12S", {})                               # unknown variant: logged once
+    messages = [r.getMessage() for r in caplog.records]
+    assert not [m for m in messages if "CYGNI" in m]
+    assert len([m for m in messages if "STACK100-12S" in m]) == 1
 
 
 def test_ah_strategy_ignored_for_low_voltage_modules() -> None:

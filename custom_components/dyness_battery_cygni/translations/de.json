@@ -382,7 +382,8 @@
         "data": {
           "api_id": "API ID",
           "api_secret": "API Secret",
-          "region": "Region"
+          "region": "Region",
+          "scan_interval_minutes": "Abfrageintervall (Minuten)"
         }
       },
       "select_device": {
@@ -402,11 +403,29 @@
           "device_sn": "Batterie-SN (z.B. R07ABCDEF123456-BMS)",
           "dongle_sn": "Dongle-SN (optional)"
         }
+      },
+      "discovery_failed": {
+        "title": "Gerät nicht gefunden",
+        "description": "Mit diesen Zugangsdaten wurde kein Dyness-Gerät gefunden. Entweder sind API ID / Secret oder Region falsch, oder der Account hat noch keine Geräte.",
+        "menu_options": {
+          "user": "Mit anderen Zugangsdaten erneut versuchen",
+          "manual": "Seriennummern manuell eingeben"
+        }
       }
     },
     "error": {
-      "discovery_failed": "Gerät konnte nicht automatisch erkannt werden. Bitte manuelle Einrichtung verwenden.",
       "device_not_found": "Ausgewähltes Gerät nicht gefunden. Bitte erneut versuchen."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Dyness Inverter Control - Abfrageoptionen",
+        "description": "Abfrageintervall festlegen. Bei 1 Batteriemodul sind 2-3 Minuten sicher. Ab 3 Modulen wird das Intervall automatisch erhöht, um API-Limits einzuhalten.",
+        "data": {
+          "scan_interval_minutes": "Abfrageintervall (Minuten)"
+        }
+      }
     }
   }
 }

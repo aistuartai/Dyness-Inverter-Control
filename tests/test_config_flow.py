@@ -51,12 +51,31 @@ async def test_europe_region_uses_europe_host(hass: HomeAssistant) -> None:
     assert fetch.call_args.args[3] == "https://open-api.dyness.com"
 
 
-async def test_no_devices_shows_error(hass: HomeAssistant) -> None:
+async def test_no_devices_offers_retry_or_manual_setup(hass: HomeAssistant) -> None:
+    user_input = {**USER_INPUT, CONF_SCAN_INTERVAL_MINUTES: "2"}
+    result = await _start(hass)
+    with patch(FETCH, return_value=[]):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], user_input)
+    assert result["type"] is FlowResultType.MENU and result["step_id"] == "discovery_failed"
+    assert result["menu_options"] == ["user", "manual"]
+
+    # Manual setup keeps what was already entered on the first page.
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "manual"})
+    assert result["type"] is FlowResultType.FORM and result["step_id"] == "manual"
+    with patch(SETUP, return_value=True):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {
+            "api_id": API_ID, "api_secret": API_SECRET, "region": USER_INPUT["region"],
+            "device_sn": DEVICE_SN, "dongle_sn": "",
+        })
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_SCAN_INTERVAL_MINUTES] == "2"
+
+    # "Try again" goes back to the credentials page.
     result = await _start(hass)
     with patch(FETCH, return_value=[]):
         result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"base": "discovery_failed"}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "user"})
+    assert result["type"] is FlowResultType.FORM and result["step_id"] == "user"
 
 
 async def test_multiple_devices_asks_which_one(hass: HomeAssistant) -> None:

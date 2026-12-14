@@ -80,7 +80,7 @@ class DynessConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._api_secret = user_input["api_secret"]
             self._region     = user_input["region"]
             self._api_base   = API_REGIONS[self._region]
-            self._scan_interval_minutes = user_input.get(CONF_SCAN_INTERVAL_MINUTES, 5)
+            self._scan_interval_minutes = user_input.get(CONF_SCAN_INTERVAL_MINUTES, "5")
 
             device_list = await _fetch_device_list(
                 self.hass, self._api_id, self._api_secret, self._api_base
@@ -88,7 +88,7 @@ class DynessConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._devices = _select_bms_devices(device_list)
 
             if not self._devices:
-                errors["base"] = "discovery_failed"
+                return await self.async_step_discovery_failed()
             elif len(self._devices) == 1:
                 # Nur ein Gerät → direkt anlegen
                 return await self._create_entry_for_device(self._devices[0])
@@ -101,6 +101,11 @@ class DynessConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=STEP_USER_DATA_SCHEMA,
             errors=errors,
         )
+
+    async def async_step_discovery_failed(self, user_input=None) -> ConfigFlowResult:
+        """No device found: wrong credentials and an empty account look the same here,
+        so offer to retry or to enter the serial numbers by hand."""
+        return self.async_show_menu(step_id="discovery_failed", menu_options=["user", "manual"])
 
     async def async_step_select_device(self, user_input=None) -> ConfigFlowResult:
         """Schritt 2: Gerät auswählen (bei mehreren Geräten auf dem Account)."""
@@ -177,13 +182,14 @@ class DynessConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     "api_base":   API_REGIONS.get(region, API_REGIONS["europe"]),
                     "device_sn":  sn,
                     "dongle_sn":  user_input.get("dongle_sn") or None,
+                    CONF_SCAN_INTERVAL_MINUTES: self._scan_interval_minutes,
                 },
             )
 
         schema = vol.Schema({
             vol.Required("api_id",     default=self._api_id     or ""): str,
             vol.Required("api_secret", default=self._api_secret or ""): _SECRET_SELECTOR,
-            vol.Required("region",     default="europe"): vol.In(["europe", "apac"]),
+            vol.Required("region",     default=self._region): vol.In(["europe", "apac"]),
             vol.Required("device_sn"): str,
             vol.Optional("dongle_sn", default=""): str,
         })

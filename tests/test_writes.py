@@ -15,7 +15,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dyness_battery_cygni import DOMAIN
 
-from .conftest import DEVICE_SN, URL_PREFIX, calls_to, entity_id, override_endpoint
+from .conftest import DEVICE_SN, URL_PREFIX, calls_to, entity_id, load_fixture, override_endpoint
 
 TOU_PATH = "/v2/SetWorkModeSetting"
 
@@ -135,7 +135,32 @@ async def test_work_mode_select_sends_mode(hass: HomeAssistant, init_integration
     eid = entity_id(hass, init_integration, "select", "work_mode_select")
     await _call(hass, "select", "select_option", eid, option="Self-use")
     assert calls_to(mock_api, TOU_PATH)[-1] == {"deviceSn": DEVICE_SN, "workMode": "0", "workGroups": []}
-    # Optimistic state must clear once the write + refresh finishes, not stick forever.
+    # Cloud read-back still says TOU right after the write: the selection must not snap back.
+    assert hass.states.get(eid).state == "Self-use"
+
+    # Once a fresh read-back reports the new mode, the hold is released onto the real value.
+    coordinator = _coordinator(hass, init_integration)
+    wm = load_fixture("v2_GetWorkModeSetting")
+    wm["data"]["workMode"] = "0"
+    override_endpoint(mock_api, "/v2/GetWorkModeSetting", wm)
+    await coordinator.async_refresh_settings()
+    await hass.async_block_till_done()
+    select = hass.data["entity_components"]["select"].get_entity(eid)
+    assert select._pending_option is None
+    assert hass.states.get(eid).state == "Self-use"
+
+
+async def test_work_mode_select_hold_expires_when_readback_disagrees(
+    hass: HomeAssistant, init_integration, mock_api
+) -> None:
+    """If the inverter never takes the mode, the select must show its real mode after the TTL."""
+    eid = entity_id(hass, init_integration, "select", "work_mode_select")
+    await _call(hass, "select", "select_option", eid, option="Backup")
+    assert hass.states.get(eid).state == "Backup"
+    select = hass.data["entity_components"]["select"].get_entity(eid)
+    select._pending_until = 0.0  # TTL expired
+    await _coordinator(hass, init_integration).async_refresh_settings()
+    await hass.async_block_till_done()
     assert hass.states.get(eid).state == "TOU (Time of Use)"
 
 
@@ -147,6 +172,27 @@ async def test_work_mode_select_reverts_on_failure(hass: HomeAssistant, init_int
     with pytest.raises(HomeAssistantError):
         await _call(hass, "select", "select_option", eid, option="Backup")
     assert hass.states.get(eid).state == before
+
+
+async def test_confirm_refuses_values_changed_after_stage(
+    hass: HomeAssistant, init_integration, mock_api
+) -> None:
+    """Stage snapshots the values; an edit after Stage must not be silently replaced on Confirm."""
+    entry = init_integration
+    on_grid = entity_id(hass, entry, "number", "battery_on_grid_dod")
+    with patch("custom_components.dyness_battery_cygni.config_entity.pn_async_create"), \
+         patch("custom_components.dyness_battery_cygni.config_entity.pn_async_dismiss"):
+        await _call(hass, "number", "set_value", on_grid, value=70)
+        await _press(hass, entry, "battery_stage_button")
+        await _call(hass, "number", "set_value", on_grid, value=60)
+        with pytest.raises(HomeAssistantError, match="Changed since Stage"):
+            await _press(hass, entry, "battery_confirm_button")
+        assert not calls_to(mock_api, "/v2/SetBatterySetting")
+        assert hass.states.get(on_grid).state == "60.0"   # the newer edit is kept
+
+        await _press(hass, entry, "battery_stage_button")
+        await _press(hass, entry, "battery_confirm_button")
+    assert calls_to(mock_api, "/v2/SetBatterySetting")[-1]["onGridDischargeDod"] == "60"
 
 
 # ── Battery / peak / load settings ───────────────────────────────────────────
