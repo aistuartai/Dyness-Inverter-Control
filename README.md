@@ -351,9 +351,12 @@ runs the tests, ruff, hassfest and HACS validation on every push.
 
 ## Credits
 
-Based on [shopf/dyness_battery](https://github.com/shopf/dyness_battery), which provides the cloud API handling,
-device schema detection and multi-model battery monitoring. This project adds the Cygni inverter control layer,
-the test suite and the fixes described in the release notes.
+Dyness Inverter Control started as a fork of [shopf/dyness_battery](https://github.com/shopf/dyness_battery) and is
+now maintained as an independent project. Thanks to shopf for the original integration, which provided the cloud
+API handling, device schema detection and multi-model battery monitoring this project builds on. Dyness Inverter
+Control adds the Cygni inverter control layer, the test suite and the changes described in the release notes.
+Please report issues for this integration [here](https://github.com/aistuartai/Dyness-Inverter-Control/issues), not
+upstream.
 
 ## License
 
